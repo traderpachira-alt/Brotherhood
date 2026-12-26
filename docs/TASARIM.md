@@ -1,6 +1,6 @@
 # Brotherhood: Oyun Tasarımı
 
-Durum: taslak, onay bekliyor. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
+Durum: ilk sürüm geliştiriliyor. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
 
 ## 1. Özet
 
@@ -171,11 +171,11 @@ Her krallıkla -100 ile +100 arası ayrı itibar.
 - Kayıt tarayıcıda, sürüm numaralı; dosya olarak dışa ve içe aktarılabilir.
 - Metinler ve denge sayıları koddan ayrı veri dosyalarında.
 
-### Görseller ve lisans
+### Görseller
 
-Paketlerin aranan dosya adları herkese açık GitHub projelerinde bulundu; dosyalar henüz indirilip kontrol edilmedi. Tiny Swords'un güncel lisansı oyunda kullanmaya ve değiştirmeye izin veriyor, dosyaların yeniden dağıtılmasına ya da paketlenmesine vermiyor. Lisans, paketi satın alanlar için ayrı bir dağıtım hakkı tanımlamıyor.
+Üç paketin tamamı ham haliyle `assets/tiny-swords/` içinde: `free-pack` (410 PNG), `update-010` (197 PNG), `enemy-pack` (123 PNG), kaynak `.aseprite` dosyalarıyla birlikte. Karargah çevresindeki dekorasyon ve aksesuarlar da bu dokulardan gelir. Oyun derlemesine yalnızca kullanılan dosyalar girer.
 
-**[Öneri]** Ham paketler `assets-raw/` içinde git dışında kalır; repoya yalnızca oyunun kullandığı karelerden derlenen sprite sayfaları girer. Repo herkese açık kaldığında bu riski azaltır, tamamen kaldırmaz.
+Yapımcı: Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Oyun istenen seviyeye gelince paketler repodan kaldırılacak ya da repo gizli yapılacak.
 
 ## 12. Yol haritası
 
