@@ -200,7 +200,7 @@ export class App {
       const back = G.isBack(r, now), faces = teamOf(s, r).map((b) => portrait(b.face, B.pathOf(b), 'sm')).join('');
       return `<div class="card ${back ? 'hot' : ''}"><div class="line">${this.offerHead(r.offer)}</div><div class="line between"><div class="faces">${faces}</div>${back ? `<button class="btn red" data-a="run:${r.id}">${u.openLog}</button>` : `<span>${this.until(r.end)} ${u.left}</span>`}</div>${back ? '' : `<div class="bar"><i data-bar="${r.start},${r.end}" style="width:${Math.min(100, ((now - r.start) / (r.end - r.start)) * 100)}%"></i></div>`}</div>`;
     };
-    const offers = s.offers.map((o) => `<div class="card ${o.captive ? 'hot' : ''}"><div class="line">${this.offerHead(o)}</div><p>${T.missions[o.type][o.text][1]}</p><div class="line between"><span class="facts"><b>${duration(o.minutes * D.MIN)}</b> <b>${o.size}</b> ${u.people} <b>${o.events}</b> ${u.events}</span><span class="line">${o.captive ? '' : `<button class="link" data-a="skip:${o.id}">${u.dismissOffer}</button>`}<button class="btn" data-a="prepare:${o.id}">${u.prepare}</button></span></div></div>`).join('');
+    const offers = s.offers.map((o) => `<div class="card ${o.captive ? 'hot' : ''}"><div class="line">${this.offerHead(o)}</div><p>${T.missions[o.type][o.text][1]}</p><div class="line between"><span class="facts">${u.dcLabel} <b>${o.dc}</b><br><b>${duration(o.minutes * D.MIN)}</b> <b>${o.size}</b> ${u.people} <b>${o.events}</b> ${u.events}</span><span class="line">${o.captive ? '' : `<button class="link" data-a="skip:${o.id}">${u.dismissOffer}</button>`}<button class="btn" data-a="prepare:${o.id}">${u.prepare}</button></span></div></div>`).join('');
     // Tamamlanan adımlar kayda geçer; hepsi bitince liste kaybolur.
     const did = [s.brothers.some((b) => b.gear.weapon), s.runs.length > 0 || s.brothers.some((b) => b.done), s.brothers.some((b) => b.done) || s.graves.length > 0, !!G.keeperOf(s), s.buildings.some((b) => ['kisla', 'okcu', 'manastir'].includes(b.type))];
     did.forEach((d, i) => { if (d) s.seen[`step${i}`] = true; });
@@ -229,11 +229,13 @@ export class App {
       if (b.morale < 30) out.push(`<span class="con">${u.morale} −1</span>`);
       return out.join('');
     };
-    const list = idle.map((b) => `<button class="card pick ${this.team.includes(b.id) ? 'sel' : ''}" data-a="pick:${b.id}:${o.id}"><span class="line">${portrait(b.face, B.pathOf(b))}<span class="grow"><b>${esc(b.name)}</b> <small>${T.ranks[b.rank]}</small><span class="tags">${rel(b)}</span></span><span class="duo"><span><small>${T.statShort[main]}</small><b>${sign(B.score(b, main))}</b></span><span><small>${T.statShort[second]}</small><b>${sign(B.score(b, second))}</b></span></span></span></button>`).join('');
+    // Seçilmemiş kardeşin ekibe katacağı bonus.
+    const gain = (b: Brother) => { if (!team.length || this.team.includes(b.id) || team.length >= o.size) return ''; const n = preview(s, o, [...team, b]).total - pv.total; return `<span class="${n > 0 ? 'pro' : n < 0 ? 'con' : ''}">${u.joins} ${sign(n)}</span>`; };
+    const list = idle.map((b) => `<button class="card pick ${this.team.includes(b.id) ? 'sel' : ''}" data-a="pick:${b.id}:${o.id}"><span class="line">${portrait(b.face, B.pathOf(b))}<span class="grow"><b>${esc(b.name)}</b> <small>${T.ranks[b.rank]}</small><span class="tags">${gain(b)}${rel(b)}</span></span><span class="duo"><span><small>${T.statShort[main]}</small><b>${sign(B.score(b, main))}</b></span><span><small>${T.statShort[second]}</small><b>${sign(B.score(b, second))}</b></span></span></span></button>`).join('');
     const parts = team.length ? [[u.leader, pv.leadScore], [u.support, pv.support], [u.bond, pv.bond], [u.affinity, pv.affinity]].filter(([, n], i) => i === 0 || n).map(([l, n]) => `${l} ${sign(n as number)}`).join(', ') : u.pickTeam;
     return [u.team, `<div class="line">${this.offerHead(o)}</div><p>${T.missions[o.type][o.text][1]}</p>
       <div class="sum"><div><small>${u.dcLabel}</small><b>${o.dc}</b></div><div><small>${u.total}</small><b>${team.length ? sign(pv.total) : '-'}</b></div><div><small>${u.chance}</small><b>${odds ? `%${odds.ok}` : '-'}</b></div><div><small>${u.team}</small><b>${team.length}/${o.size}</b></div></div>
-      <p class="sub center">${parts}${pv.departAdv ? `<br><b class="${pv.departAdv > 0 ? 'pro' : 'con'}">${pv.departAdv > 0 ? u.departAdv : u.departDis}</b>` : ''}</p>
+      <p class="center">${team.length ? `${u.needRoll}: <b>${need(o.dc - pv.total)}</b>, <small>${u.plusRoad}</small>` : `<small>${u.teamTip}</small>`}</p><p class="sub center">${parts}${pv.departAdv ? `<br><b class="${pv.departAdv > 0 ? 'pro' : 'con'}">${pv.departAdv > 0 ? u.departAdv : u.departDis}</b>` : ''}</p>
       ${list || `<p class="empty">${u.nobodyIdle}</p>`}<div class="foot"><button class="btn red wide" data-a="depart:${o.id}" ${team.length ? '' : 'disabled'}>${u.rollDepart}</button></div>`];
   }
   private depart(id: number) {
@@ -265,7 +267,7 @@ export class App {
       return `<li style="animation-delay:${i * 0.35}s" class="${good ? 'good' : 'bad'}">${portrait(b.face, B.pathOf(b), 'sm')}<div class="grow"><p>${fill(T.events[e.key][good ? 0 : 1], `<b>${nm(e.who)}</b>`)}</p><small>${T.stats[e.stat]}: ${e.roll.used} ${sign(e.bonus)} = ${e.roll.used + e.bonus}, ${u.dcLabel.toLowerCase()} ${e.dc}${e.roll.mode ? `, ${e.roll.mode > 0 ? u.adv : u.dis}` : ''}</small></div>${diceRow({ ...e.roll, dice: [e.roll.used] }, 'mini')}<b class="delta">${sign(e.delta)}</b></li>`;
     }).join('');
     this.show(`<h2 class="ribbon"><span>${this.title(r.offer)}</span></h2><h4>${u.roadLog}</h4><ol class="log">${ev}</ol>
-      <div class="sum"><div><small>${u.total}</small><b>${sign(r.bonus)}</b></div><div><small>${u.roadLog}</small><b>${sign(r.final.events)}</b></div><div><small>${u.dcLabel}</small><b>${r.offer.dc}</b></div></div>
+      <div class="sum"><div><small>${u.total}</small><b>${sign(r.bonus)}</b></div><div><small>${u.roadLog}</small><b>${sign(r.final.events)}</b></div><div><small>${u.dcLabel}</small><b>${r.offer.dc}</b></div></div><p class="center">${u.needRoll}: <b>${need(r.offer.dc - r.bonus - r.final.events)}</b></p>
       <button class="dicebox" aria-label="${u.rollFinal}">${die('20', 'big idle')}</button><p class="say">${u.rollFinal}</p><div class="after"></div>`);
     const box = this.q<HTMLButtonElement>('.dicebox');
     box.scrollIntoView({ block: 'nearest' });
@@ -394,4 +396,6 @@ export class App {
     this.show(`<h2 class="ribbon"><span>${u.awayTitle}</span></h2><div class="loot"><span class="gold">${ic(3)}<b>+${Math.floor(gold)}</b></span></div><ul class="fine">${back.map((r) => `<li><b>${this.title(r.offer)}</b>: ${u.returned}</li>`).join('')}${news.map((n) => `<li>${fill(T.news[n.key], esc(n.name ?? ''))}</li>`).join('')}</ul><button class="btn wide" data-a="modalclose">${u.next}</button>`);
   }
 }
+/** Doğal 1 her zaman felaket, 20 her zaman parlak başarı. */
+const need = (n: number) => `${Math.max(2, Math.min(20, n))}+`;
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}B` : String(Math.floor(n)));

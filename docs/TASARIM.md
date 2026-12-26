@@ -69,6 +69,12 @@ Free Pack'teki beş birim rengi bu yapıya denk geliyor: dört krallık ve siyah
 
 Görev türleri: canavar avı, koruma, keşif, kurtarma, casusluk, suikast, krallık görevi, kişisel görev. Her türün öne çıkan statları vardır; ekran, ekip seçilirken artı ve eksileri açıkça gösterir.
 
+### Zorluk ve ekip
+
+Başarı her zaman aynı zara bağlı değildir. Karşılaştırılan toplam `d20 + ekip bonusu + olay toplamı`, karşısındaki sayı görevin zorluğudur. Zorluk kademeye göre 11, 15, 17, 20, 22 çevresindedir; derinlik ±1, görevin kendisi ±1 oynatır. Ortalamadan zor görev puan başına %8 fazla öder.
+
+Ekip bonusu: önderin statı + ekipteki her ek kardeş için +1 + işin ehli bir destekçi varsa +1 + bağ + görev yatkınlığı. Yol olaylarında en uygun kardeş atar. Kolay görevlerde başlangıç ekibiyle tek kişi %56, iki kişi %65 başarılı olur (10.000 deneme). Bedeli: her giden tehlikeye girer ve o sırada başka göreve gidemez.
+
 ### Akış **[Sayılar öneri]**
 
 **1. Yola çıkış zarı (oyuncu):** d20 + ekip bonusunun yarısı.
@@ -94,7 +100,7 @@ Görev türleri: canavar avı, koruma, keşif, kurtarma, casusluk, suikast, kral
 
 ### Simülasyon
 
-Kurallar 300.000 denemeyle sınandı. Yüzdeler görev başına; yaralanma, esaret ve ölüm kardeş başına.
+İlk sürümün kuralları 300.000 denemeyle sınandı; zorluk ve destek kuralı sonradan yukarıdaki gibi değişti. Yüzdeler görev başına; yaralanma, esaret ve ölüm kardeş başına.
 
 | Kademe | Zorluk | Ekip bonusu | Olay | Tam veya parlak başarı | Yaralanma | Esaret | Ölüm |
 |---|---|---|---|---|---|---|---|
@@ -129,6 +135,8 @@ Izgara üzerinde **serbest yerleşim**. Görevde olmayan kardeşler etrafta dola
 | Manastır | Akıl, asa eğitimi, tedavi |
 | Demirci | Ekipman üretme ve yükseltme |
 | Mezarlık | Anma ve miras bonusları |
+
+Ada; kuzey platosu, üstündeki gözcü tepesi, doğu platosundaki maden ve köprüyle bağlanan iki adacıktan oluşur. Katlar arasında yalnızca rampadan geçilir, plato ve adacıklara da inşa edilebilir. Harita verisi: `src/core/map.ts`.
 
 Kardeş sınırı **[Öneri]**: 4 ile başlar, karargah yükseldikçe 6, 9, 12, 16, 20.
 

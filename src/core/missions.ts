@@ -1,4 +1,4 @@
-import { CAPTIVE_HOURS, DEPTH_REWARD, EVENTS, HOUR, MIN, MISSION, TIERS } from './data';
+import { CAPTIVE_HOURS, DC_REWARD, DEPTH_REWARD, EVENTS, HOUR, MIN, MISSION, TIERS } from './data';
 import { bondLevel, bondOf, ctxAdv, ctxBonus, findBrother, flatBonus, hasReroll, level, makeItem, modsOf, rollRarity, saveBonus, score } from './brothers';
 import { Rng } from './rng';
 import { MISSION_TEXT_COUNT } from '../text/names';
@@ -11,7 +11,7 @@ export function makeOffer(s: State, rng: Rng, tier: number, now: number, force: 
   const T = TIERS[tier - 1];
   return {
     id: s.nextId++, type, tier, depth, text: rng.int(0, MISSION_TEXT_COUNT - 1),
-    dc: T.dc + (depth === 3 ? 1 : 0), events: T.events[depth - 1], minutes: Math.max(1, Math.round(T.min[depth - 1] * (0.9 + rng.next() * 0.2))),
+    dc: T.dc + depth - 2 + rng.int(-1, 1), events: T.events[depth - 1], minutes: Math.max(1, Math.round(T.min[depth - 1] * (0.9 + rng.next() * 0.2))),
     size: T.size, halvard: tier >= 2 && s.rep.halvard >= 0 && rng.chance(0.35), foe: rng.int(0, 2), expires: now + (12 + rng.int(0, 12)) * HOUR, ...force,
   };
 }
@@ -19,13 +19,16 @@ export function makeOffer(s: State, rng: Rng, tier: number, now: number, force: 
 export interface Preview {
   total: number; lead: number; leadScore: number; support: number; bond: number; affinity: number; departAdv: -1 | 0 | 1;
 }
-/** Ekip bonusu: önder + destek + bağ + görev yatkınlığı. */
+/**
+ * Ekip bonusu: önder + destek + bağ + görev yatkınlığı.
+ * Destek: önder dışındaki her kardeş +1, içlerinde bu işin ehli varsa bir +1 daha.
+ */
 export function preview(s: State, offer: Offer, team: Brother[]): Preview {
   const { main, second } = MISSION[offer.type];
   if (!team.length) return { total: 0, lead: 0, leadScore: 0, support: 0, bond: 0, affinity: 0, departAdv: 0 };
   const lead = team.reduce((a, b) => (score(b, main) + flatBonus(b) > score(a, main) + flatBonus(a) ? b : a));
   const leadScore = score(lead, main) + flatBonus(lead);
-  const support = Math.min(2, team.filter((b) => b !== lead && Math.max(score(b, main), score(b, second)) >= offer.tier + 1).length);
+  const support = team.length - 1 + (team.some((b) => b !== lead && Math.max(score(b, main), score(b, second)) >= offer.tier + 1) ? 1 : 0);
   let bond = 0;
   for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) bond = Math.max(bond, bondLevel(bondOf(s, team[i].id, team[j].id)));
   const affinity = Math.max(-2, Math.min(2, team.reduce((a, b) => a + ctxBonus(b, { type: offer.type }), 0)));
@@ -94,6 +97,7 @@ export function startRun(s: State, offer: Offer, team: Brother[], now: number): 
 function rollLoot(s: State, rng: Rng, o: Offer, out: Outcome, team: Brother[]): Loot {
   const T = TIERS[o.tier - 1];
   const k = { parlak: 1.4, basari: 1, kismi: 0.5, basarisiz: 0, felaket: 0 }[out];
+  const hard = 1 + DC_REWARD * (o.dc - T.dc);
   const greed = 1 + team.flatMap(modsOf).reduce((a, m) => a + (m.gold ?? 0), 0);
   const mats = { demir: 0, deri: 0, run: 0, parca: 0 };
   const n = Math.round(T.mats * DEPTH_REWARD[o.depth - 1] * k);
@@ -103,9 +107,9 @@ function rollLoot(s: State, rng: Rng, o: Offer, out: Outcome, team: Brother[]): 
   if (k > 0 && rng.chance(T.item * k)) items.push(makeItem(s, rng, rollRarity(rng, o.tier, out === 'parlak')));
   const legacy = level(s, 'mezarlik') ? Math.min(0.3, s.graves.reduce((a, g) => a + 0.02 * (g.rank + 1), 0)) : 0;
   return {
-    gold: Math.round(T.gold * DEPTH_REWARD[o.depth - 1] * k * greed * (o.halvard ? 1.2 : 1) * (0.9 + rng.next() * 0.2)),
+    gold: Math.round(T.gold * DEPTH_REWARD[o.depth - 1] * k * greed * hard * (o.halvard ? 1.2 : 1) * (0.9 + rng.next() * 0.2)),
     mats, items,
-    xp: Math.round(T.xp * DEPTH_REWARD[o.depth - 1] * Math.max(0.35, k) * (1 + legacy)),
+    xp: Math.round(T.xp * DEPTH_REWARD[o.depth - 1] * Math.max(0.35, k) * hard * (1 + legacy)),
     rep: o.halvard ? { parlak: 6, basari: 4, kismi: 1, basarisiz: -2, felaket: -4 }[out] : 0,
   };
 }

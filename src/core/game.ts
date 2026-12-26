@@ -1,5 +1,6 @@
-import { BUILDINGS, CAPTIVE_HOURS, DAY, DECOS, HOUR, ISLAND, MIN, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
+import { BUILDINGS, CAPTIVE_HOURS, DAY, DECOS, HOUR, MIN, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
 import { addXp, ageOf, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf } from './brothers';
+import { height, isLand } from './map';
 import { makeOffer, rescueOffer, startRun, teamOf } from './missions';
 import { Rng } from './rng';
 import { MATS, type Brother, type Building, type BuildingType, type Deco, type Item, type Mats, type Offer, type Path, type Run, type Slot, type Stat, type State } from './types';
@@ -10,14 +11,14 @@ export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFul
 
 export function newGame(now: number, seed = Math.floor(Math.random() * 2 ** 32)): State {
   const s: State = {
-    v: 1, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
+    v: 2, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
     rep: { halvard: 0 }, brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
     candidates: [], candidateDay: '', feastAt: 0, news: [], seen: {},
   };
   const rng = new Rng(s);
-  s.buildings.push({ id: s.nextId++, type: 'karargah', level: 1, x: 7, y: 5 }, { id: s.nextId++, type: 'taverna', level: 1, x: 3, y: 10 });
-  const wild: [string, number, number][] = [['cam1', 4, 1], ['cam2', 6, 1], ['cam1', 13, 1], ['hus1', 15, 3], ['cam2', 2, 4], ['cam1', 1, 6], ['hus2', 16, 7],
-    ['cali1', 6, 11], ['kaya', 13, 12], ['cam2', 15, 13], ['hus1', 3, 15], ['cali2', 10, 16], ['mantar', 5, 14], ['tabela', 6, 9], ['koyun', 12, 14], ['koyun', 13, 10]];
+  s.buildings.push({ id: s.nextId++, type: 'karargah', level: 1, x: 10, y: 3 }, { id: s.nextId++, type: 'taverna', level: 1, x: 10, y: 11 });
+  const wild: [string, number, number][] = [['cam1', 8, 14], ['hus1', 21, 12], ['cam2', 22, 14], ['hus2', 7, 18], ['cam2', 20, 21], ['hus1', 9, 22], ['cali1', 9, 13], ['cali2', 18, 13],
+    ['kaya', 19, 19], ['cali1', 17, 22], ['mantar', 11, 20], ['tabela', 13, 13], ['koyun', 18, 15], ['koyun', 11, 17], ['kabak', 9, 12], ['ates', 17, 11]];
   for (const [type, x, y] of wild) s.decos.push({ id: s.nextId++, type, x, y });
   for (let i = 0; i < 3; i++) s.brothers.push(makeBrother(s, rng, 1, now));
   s.items.push(makeItem(s, rng, 0, 'weapon', 'kilic'), makeItem(s, rng, 0, 'weapon', 'yay'), makeItem(s, rng, 0, 'weapon', 'asa'));
@@ -320,13 +321,12 @@ export function buildCost(type: BuildingType, toLevel: number): Cost {
   return { gold: Math.round((d.gold * 3.1 ** k) / 5) * 5, mats };
 }
 export function footprint(kind: 'b' | 'd', type: string) { return kind === 'b' ? BUILDINGS[type as BuildingType] : DECOS[type]; }
-export const isLand = (x: number, y: number) => ISLAND[y]?.[x] === '#';
 export function canPlace(s: State, kind: 'b' | 'd', type: string, x: number, y: number, ignore?: number): boolean {
   const f = footprint(kind, type);
-  for (let i = 0; i < f.w; i++) for (let j = 0; j < f.h; j++) if (!isLand(x + i, y + j)) return false;
+  for (let i = 0; i < f.w; i++) for (let j = 0; j < f.h; j++) if (!isLand(x + i, y + j) || height(x + i, y + j) !== height(x, y)) return false;
   // Kapının önü (alt sıra) açık kalsın ki kardeşler girip çıkabilsin.
   const hit = (ox: number, oy: number, w: number, h: number) => x < ox + w && x + f.w > ox && y < oy + h && y + f.h > oy;
-  if (kind === 'b' && !Array.from({ length: f.w }, (_, i) => i).some((i) => isLand(x + i, y + f.h))) return false;
+  if (kind === 'b' && !Array.from({ length: f.w }, (_, i) => i).some((i) => isLand(x + i, y + f.h) && height(x + i, y + f.h) === height(x, y))) return false;
   return !s.buildings.some((b) => b.id !== ignore && hit(b.x, b.y, BUILDINGS[b.type].w, BUILDINGS[b.type].h))
     && !s.decos.some((d) => d.id !== ignore && hit(d.x, d.y, DECOS[d.type].w, DECOS[d.type].h));
 }

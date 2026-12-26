@@ -1,13 +1,13 @@
 import * as Phaser from 'phaser';
-import { free, old } from '../assets';
-import { BUILDINGS, DECOS, ISLAND } from '../core/data';
+import { enemy, free, old } from '../assets';
+import { BUILDINGS, DECOS } from '../core/data';
+import { BRIDGES, MAP_H as H, MAP_W as W, PLAZA, RAMPS, SAND, SCENERY, TERRAIN, canStep, height, isBridge, isLand, isRamp, isWalkable, layers } from '../core/map';
 import { pathOf } from '../core/brothers';
 import { canPlace, footprint, isBack } from '../core/game';
 import type { Brother, State } from '../core/types';
 import { T } from '../text';
 
 export const TILE = 64;
-const W = ISLAND[0].length, H = ISLAND.length;
 const FONT = '"Jersey 15", sans-serif';
 
 export interface Hooks {
@@ -56,11 +56,15 @@ const DECO_IMG: Record<string, { url: () => string; fw?: number; fh?: number; n?
   kule: { url: () => free('Buildings/Black Buildings/Tower'), foot: 12 },
 };
 
+const TUFTS = ['01', '04', '05', '07', '10', '11', '15'];
+
 export class BaseScene extends Phaser.Scene {
   private hooks!: Hooks;
   private things = new Map<number, Phaser.GameObjects.GameObject[]>();
   private walkers = new Map<string, Walker>();
   private blocked: boolean[][] = [];
+  /** Meydandan yürüyerek varılabilen karolar. */
+  private reach: boolean[][] = [];
   private placing: Placing | null = null;
   private ghost: Phaser.GameObjects.GameObject[] = [];
   private marks!: Phaser.GameObjects.Graphics;
@@ -77,7 +81,12 @@ export class BaseScene extends Phaser.Scene {
 
   preload() {
     const L = this.load;
-    L.spritesheet('tiles', free('Terrain/Tileset/Tilemap_color1'), { frameWidth: TILE, frameHeight: TILE });
+    for (const i of [1, 2, 3, 4, 5]) L.image(`grass${i}`, free(`Terrain/Tileset/Tilemap_color${i}`));
+    L.image('shadow', free('Terrain/Tileset/Shadow')); L.image('sand', old('Terrain/Ground/Tilemap_Flat')); L.image('bridge', old('Terrain/Bridge/Bridge_All'));
+    for (const n of TUFTS) L.image(`tuft${n}`, old(`Deco/${n}`));
+    L.image('s-maden', old('Resources/Gold Mine/GoldMine_Active')); L.image('s-kulube', old('Factions/Goblins/Buildings/Wood_House/Goblin_House'));
+    L.spritesheet('s-magara', enemy('Caveborn/Cave/Cave_Idle'), { frameWidth: 192, frameHeight: 192 });
+    L.spritesheet('boat', enemy('Pirate Fish/Boat/Boat_Idle'), { frameWidth: 256, frameHeight: 256 });
     L.image('water', free('Terrain/Tileset/Water Background color'));
     L.spritesheet('foam', free('Terrain/Tileset/Water Foam'), { frameWidth: 192, frameHeight: 192 });
     for (const i of [1, 2, 3, 4]) L.spritesheet(`wrock${i}`, free(`Terrain/Decorations/Rocks in the Water/Water Rocks_0${i}`), { frameWidth: 64, frameHeight: 64 });
@@ -97,23 +106,18 @@ export class BaseScene extends Phaser.Scene {
     for (const [k, u] of Object.entries(UNIT)) { anim(`u-${k}-idle`, u.idle[1], 8); anim(`u-${k}-run`, u.run[1], 10); anim(`u-${k}-act`, u.act[1], 9, 0); }
 
     this.add.tileSprite(W * TILE / 2, H * TILE / 2, W * TILE * 5, H * TILE * 5, 'water').setDepth(-1000);
-    const land = (x: number, y: number) => ISLAND[y]?.[x] === '#';
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (!land(x, y)) continue;
-      const n = land(x, y - 1), s = land(x, y + 1), w = land(x - 1, y), e = land(x + 1, y);
-      const col = w && e ? 1 : e ? 0 : w ? 2 : 3, row = n && s ? 1 : s ? 0 : n ? 2 : 3;
-      const cx = x * TILE + 32, cy = y * TILE + 32;
-      if (!(n && s && w && e)) this.add.sprite(cx, cy, 'foam').setDepth(-900).play({ key: 'foam', startFrame: (x * 5 + y * 3) % 16 });
-      this.add.image(cx, cy, 'tiles', row * 9 + col).setDepth(-800);
-    }
-    [[-1.5, 2, 1], [19.5, 4, 2], [-2, 13, 3], [19, 17, 4], [9, -2, 2], [6, 20.5, 1], [14, 20, 3]].forEach(([x, y, k]) =>
+    anim('s-magara', 8, 7); anim('boat', 8, 7);
+    this.ground();
+    for (const o of SCENERY) this.scenery(o.type, o.x, o.y, o.w, o.h);
+    [[-1.5, 6, 1], [31, 6.5, 2], [2.5, 18, 3], [31.5, 22, 4], [13, -1.5, 2], [9, 28.5, 1], [19, 27.5, 3], [3, 8.5, 4]].forEach(([x, y, k]) =>
       this.add.sprite(x * TILE, y * TILE, `wrock${k}`).setDepth(-850).play({ key: `wrock${k}`, startFrame: (k * 3) % 16 }));
+    for (const [x, y, flip] of [[15, 28.6, 0], [32.4, 13, 1]]) this.add.sprite(x * TILE, y * TILE, 'boat').setDepth(-840).setFlipX(!!flip).play({ key: 'boat', startFrame: flip * 4 });
     [[1, -3, 0], [7, 12, 21], [1, 22, 9]].forEach(([k, x, y]) => this.clouds.push(this.add.image(x * TILE, y * TILE, `cloud${k}`).setDepth(5000).setAlpha(0.75)));
     this.marks = this.add.graphics().setDepth(4000);
 
     const cam = this.cameras.main;
-    cam.setBounds(-TILE * 5, -TILE * 5, (W + 10) * TILE, (H + 11) * TILE);
-    this.fit(); cam.centerOn(7 * TILE, 9.5 * TILE);
+    cam.setBounds(-TILE * 3, -TILE * 3, (W + 6) * TILE, (H + 7) * TILE);
+    this.fit(); cam.centerOn(12.6 * TILE, 9.5 * TILE);
     this.scale.on('resize', () => this.fit());
     this.input.addPointer(2);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.down(p));
@@ -124,9 +128,55 @@ export class BaseScene extends Phaser.Scene {
     this.sync();
   }
 
+  /** Değişmeyen zemin tek bir dokuya çizilir: her katın gölgesi, çimeni, yamacı ve rampası sırayla. */
+  private ground() {
+    const tex = this.textures.createCanvas('ground', W * TILE, H * TILE)!, g = tex.getContext();
+    const img = (k: string) => this.textures.get(k).getSourceImage() as HTMLImageElement;
+    const put = (k: string, c: number, r: number, x: number, y: number) => g.drawImage(img(k), c * TILE, r * TILE, TILE, TILE, x * TILE, y * TILE, TILE, TILE);
+    const auto = (has: (x: number, y: number) => boolean, x: number, y: number) => {
+      const n = has(x, y - 1), s = has(x, y + 1), w = has(x - 1, y), e = has(x + 1, y);
+      return { col: w && e ? 1 : e ? 0 : w ? 2 : 3, row: n && s ? 1 : s ? 0 : n ? 2 : 3 };
+    };
+    const each = (f: (x: number, y: number) => void) => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f(x, y); };
+    const inSand = (x: number, y: number) => SAND.some(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h);
+    each((x, y) => {
+      const wet = height(x, y) < 0, coast = !wet && [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => height(x + a, y + b) < 0), foot = wet && height(x, y - 1) > 0;
+      if (coast || foot) this.add.sprite(x * TILE + 32, y * TILE + 32, 'foam').setDepth(-900).play({ key: 'foam', startFrame: (x * 5 + y * 3) % 16 });
+    });
+    for (let L = 0; L < 3; L++) {
+      const has = (x: number, y: number) => height(x, y) >= L, reef = (x: number, y: number) => TERRAIN[y]?.[x] === 'R';
+      if (L) each((x, y) => { if (has(x, y)) g.drawImage(img('shadow'), (x - 1) * TILE, y * TILE); });
+      each((x, y) => {
+        if (has(x, y) && (L || !reef(x, y))) { const a = auto(has, x, y); put(`grass${layers(x, y)[L]}`, a.col + (L ? 5 : 0), a.row, x, y); }
+        if (L && !has(x, y) && has(x, y - 1)) { const a = auto((i) => has(i, y - 1), x, y); put(`grass${layers(x, y - 1)[L]}`, a.col + 5, height(x, y) < 0 ? 5 : 4, x, y); }
+      });
+      if (!L) {
+        each((x, y) => { if (inSand(x, y)) { const a = auto(inSand, x, y); put('sand', a.col + 5, a.row, x, y); } });
+        // Boş çimene serpilen küçük otlar ve taşlar; konumları sabit olsun diye karodan türetilir.
+        each((x, y) => { const r = ((x * 73856093) ^ (y * 19349663)) >>> 0; if (r % 7 === 0 && height(x, y) === 0 && isLand(x, y) && !inSand(x, y)) g.drawImage(img(`tuft${TUFTS[(r >>> 4) % TUFTS.length]}`), x * TILE + ((r >>> 8) % 24) - 12, y * TILE + ((r >>> 12) % 20) - 10); });
+      }
+      for (const r of RAMPS) if (height(r.x + r.up, r.y - 1) === L) for (const t of [0, 1]) put(`grass${r.color}`, r.up > 0 ? 0 : 3, 5 - t, r.x, r.y - t);
+    }
+    for (const b of BRIDGES) for (let i = 0; i < b.len; i++) {
+      const p = i === 0 ? 0 : i === b.len - 1 ? 2 : 1;
+      b.vertical ? put('bridge', 0, 1 + p, b.x, b.y + i) : put('bridge', p, 0, b.x + i, b.y);
+    }
+    tex.refresh();
+    this.add.image(0, 0, 'ground').setOrigin(0).setDepth(-800);
+  }
+  private scenery(type: string, x: number, y: number, w: number, h: number) {
+    const cx = (x + w / 2) * TILE, by = (y + h) * TILE;
+    if (type === 'maden') this.add.image(cx, by + 6, 's-maden').setOrigin(0.5, 1).setDepth(by - 4);
+    else if (type === 'kulube') this.add.image(cx, by + 20, 's-kulube').setOrigin(0.5, 1).setDepth(by - 4);
+    else if (type === 'magara') this.add.sprite(cx, by + 40, 's-magara').setOrigin(0.5, 1).setDepth(by - 4).play('s-magara');
+    else if (type === 'isaret') this.add.image(cx, by, 'skull').setOrigin(0.5, 1).setDepth(by - 4);
+    else if (type === 'gozcu') this.draw('d', 'kule', x, y);
+    else this.draw('d', type, x, y);
+  }
+
   // ---- Kamera ve dokunma
   private get dpr() { return Number(this.registry.get('dpr') ?? 1); }
-  private minZoom() { return Math.max(this.scale.width / ((W + 9) * TILE), this.scale.height / ((H + 10) * TILE), 0.3 * this.dpr); }
+  private minZoom() { return Math.max(this.scale.width / ((W + 6) * TILE), this.scale.height / ((H + 7) * TILE), 0.3 * this.dpr); }
   private fit() {
     const cam = this.cameras.main, css = this.scale.width / this.dpr;
     cam.setZoom(Math.max(this.minZoom(), (css < 700 ? 0.54 : 0.8) * this.dpr));
@@ -210,7 +260,7 @@ export class BaseScene extends Phaser.Scene {
     this.ghost = this.draw(p.kind, p.type, p.x, p.y);
     for (const g of this.ghost) (g as Phaser.GameObjects.Image).setAlpha(0.8).setDepth(4001);
     this.marks.clear();
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (ISLAND[j][i] === '#') this.marks.lineStyle(1, 0xffffff, 0.16).strokeRect(i * TILE, j * TILE, TILE, TILE);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (isLand(i, j)) this.marks.lineStyle(1, 0xffffff, 0.16).strokeRect(i * TILE, j * TILE, TILE, TILE);
     this.marks.fillStyle(ok ? 0x7ff0a0 : 0xff5a5a, 0.45).fillRect(p.x * TILE, p.y * TILE, f.w * TILE, f.h * TILE);
     this.hooks.ghost(ok);
   }
@@ -247,7 +297,7 @@ export class BaseScene extends Phaser.Scene {
     if (!this.ready) return;
     const s = this.hooks.state();
     this.things.forEach((g) => g.forEach((q) => q.destroy())); this.things.clear();
-    this.blocked = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ISLAND[y][x] !== '#'));
+    this.blocked = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => !isWalkable(x, y)));
     const block = (x: number, y: number, w: number, h: number) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.blocked[y + j]) this.blocked[y + j][x + i] = true; };
     for (const b of s.buildings) {
       const g = this.draw('b', b.type, b.x, b.y), d = BUILDINGS[b.type];
@@ -257,6 +307,10 @@ export class BaseScene extends Phaser.Scene {
       if (b.type !== 'mezarlik') block(b.x, b.y, d.w, d.h);
     }
     for (const o of s.decos) { this.things.set(o.id, this.draw('d', o.type, o.x, o.y)); if (DECOS[o.type].block) block(o.x, o.y, DECOS[o.type].w, DECOS[o.type].h); }
+    // Binalar bir yeri kapatmış olabilir: yalnızca meydandan varılan karolar hedef olur.
+    this.reach = this.blocked.map((r) => r.map(() => false));
+    const from = this.free(PLAZA.x, PLAZA.y, true), q = [from]; this.reach[from.y][from.x] = true;
+    while (q.length) { const c = q.shift()!; for (const [a, b] of DIRS) { const x = c.x + a, y = c.y + b; if (this.blocked[y]?.[x] === false && !this.reach[y][x] && canStep(c.x, c.y, x, y)) { this.reach[y][x] = true; q.push({ x, y }); } } }
     this.syncWalkers();
   }
 
@@ -286,7 +340,7 @@ export class BaseScene extends Phaser.Scene {
     for (const [k, { b, run }] of want) {
       let w = this.walkers.get(k);
       if (!w) {
-        const at = run !== undefined ? this.free(7 + (i++ % 5), H - 2) : this.free(this.home().x - 3 + Math.floor(Math.random() * 6), this.home().y + 1 + Math.floor(Math.random() * 4));
+        const at = run !== undefined ? this.free(13 + (i++ % 5), 24) : this.free(PLAZA.x - 3 + Math.floor(Math.random() * 6), PLAZA.y + 1 + Math.floor(Math.random() * 4));
         const look = this.look(b), sprite = this.add.sprite(at.x * TILE + 32, at.y * TILE + 40, `u-${look}-idle`).setOrigin(0.5, look === 'mizrak' ? 0.615 : 0.68);
         w = { id: b.id, look, ...(run !== undefined ? { run } : {}), sprite, hit: this.add.zone(0, 0, 1, 1), path: [], wait: Math.random() * 3000, goal: 'wander', acting: false };
         sprite.play({ key: this.anim(w).idle, startFrame: 0 });
@@ -302,9 +356,9 @@ export class BaseScene extends Phaser.Scene {
   private drop(w: Walker) { w.sprite.destroy(); w.hit.destroy(); w.bang?.destroy(); this.bubbles = this.bubbles.filter((b) => b.w !== w || (b.t.destroy(), false)); }
   private blockedAt = (x: number, y: number) => this.blocked[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] ?? true;
   /** Verilen karoya en yakın boş karo. */
-  private free(x: number, y: number) {
-    let best = { x: 8, y: 9 }, d = Infinity;
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (!this.blocked[j][i]) { const q = (i - x) ** 2 + (j - y) ** 2 + Math.random() * 0.5; if (q < d) { d = q; best = { x: i, y: j }; } }
+  private free(x: number, y: number, any = false) {
+    let best = { x: PLAZA.x, y: PLAZA.y }, d = Infinity;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (!this.blocked[j][i] && !isRamp(i, j) && !isBridge(i, j) && (any || this.reach[j][i])) { const q = (i - x) ** 2 + (j - y) ** 2 + Math.random() * 0.5; if (q < d) { d = q; best = { x: i, y: j }; } }
     return best;
   }
   private route(w: Walker, to: { x: number; y: number }) {
@@ -313,21 +367,28 @@ export class BaseScene extends Phaser.Scene {
     while (q.length) {
       const [x, y] = q.shift()!;
       if (x === to.x && y === to.y) break;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (this.blocked[ny]?.[nx] === false && !prev.has(key(nx, ny))) { prev.set(key(nx, ny), key(x, y)); q.push([nx, ny]); } }
+      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (this.blocked[ny]?.[nx] === false && !prev.has(key(nx, ny)) && canStep(x, y, nx, ny)) { prev.set(key(nx, ny), key(x, y)); q.push([nx, ny]); } }
     }
     let k = key(to.x, to.y);
     if (!prev.has(k)) return;
     const path = [];
-    while (k !== key(sx, sy) && k >= 0) { path.unshift({ x: (k % W) * TILE + 32 + (Math.random() - 0.5) * 18, y: Math.floor(k / W) * TILE + 40 + (Math.random() - 0.5) * 14 }); k = prev.get(k)!; }
+    while (k !== key(sx, sy) && k >= 0) { path.unshift(this.step(k % W, Math.floor(k / W))); k = prev.get(k)!; }
     w.path = path;
+  }
+  /** Karodaki yürüme noktası; rampada yokuşun çizgisini, köprüde ortayı izler. */
+  private step(x: number, y: number) {
+    const r = RAMPS.find((q) => q.x === x && (q.y === y || q.y - 1 === y));
+    if (r) return y === r.y ? { x: x * TILE + 32 - r.up * 12, y: y * TILE + 34 } : { x: x * TILE + 32 + r.up * 18, y: y * TILE + 50 };
+    const j = isBridge(x, y) ? 0 : 1;
+    return { x: x * TILE + 32 + (Math.random() - 0.5) * 18 * j, y: y * TILE + 40 + (Math.random() - 0.5) * 14 * j };
   }
   private frontOf(type: string, off = 0) {
     const b = this.hooks.state().buildings.find((q) => q.type === type);
     if (!b) return null;
     const d = BUILDINGS[b.type]; return this.free(b.x + Math.floor(d.w / 2) + off, b.y + d.h);
   }
-  /** Gezintinin merkezi: karargahın önü. */
-  private home() { const b = this.hooks.state().buildings.find((q) => q.type === 'karargah')!; return { x: b.x + 2, y: b.y + 2 }; }
+  /** Gezinti çoğunlukla meydanda, arada karargahın önünde. */
+  private home() { const b = this.hooks.state().buildings.find((q) => q.type === 'karargah')!; return Math.random() < 0.3 ? { x: b.x + 2, y: b.y + 1 } : PLAZA; }
   private decide(w: Walker) {
     const s = this.hooks.state(), b = s.brothers.find((q) => q.id === w.id);
     if (!b || w.run !== undefined) { w.wait = 1e9; return; }
@@ -386,4 +447,5 @@ export class BaseScene extends Phaser.Scene {
     if (w.goal === 'train' || w.goal === 'post' || w.goal === 'rest') w.wait = 300;
   }
 }
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const pickOne = <X,>(a: readonly X[]) => a[Math.floor(Math.random() * a.length)];

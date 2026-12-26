@@ -91,11 +91,13 @@ export interface TierDef {
 /** Kademe 1-5. Diziler derinlik 1-3 içindir. */
 export const TIERS: TierDef[] = [
   { dc: 11, risk: 7, min: [2, 5, 8], events: [1, 1, 2], gold: 24, xp: 10, mats: 1, item: 0.18, heal: 8, size: 2 },
-  { dc: 14, risk: 9, min: [20, 35, 50], events: [2, 2, 3], gold: 75, xp: 26, mats: 2, item: 0.3, heal: 30, size: 3 },
-  { dc: 16, risk: 11, min: [80, 120, 180], events: [2, 3, 4], gold: 210, xp: 65, mats: 4, item: 0.45, heal: 90, size: 3 },
-  { dc: 18, risk: 13, min: [240, 300, 390], events: [3, 4, 5], gold: 540, xp: 150, mats: 7, item: 0.65, heal: 240, size: 4 },
-  { dc: 20, risk: 15, min: [480, 600, 720], events: [4, 5, 6], gold: 1300, xp: 330, mats: 12, item: 0.9, heal: 420, size: 4 },
+  { dc: 15, risk: 9, min: [20, 35, 50], events: [2, 2, 3], gold: 75, xp: 26, mats: 2, item: 0.3, heal: 30, size: 3 },
+  { dc: 17, risk: 11, min: [80, 120, 180], events: [2, 3, 4], gold: 210, xp: 65, mats: 4, item: 0.45, heal: 90, size: 3 },
+  { dc: 20, risk: 13, min: [240, 300, 390], events: [3, 4, 5], gold: 540, xp: 150, mats: 7, item: 0.65, heal: 240, size: 4 },
+  { dc: 22, risk: 15, min: [480, 600, 720], events: [4, 5, 6], gold: 1300, xp: 330, mats: 12, item: 0.9, heal: 420, size: 4 },
 ];
+/** Zorluğun kademe ortalamasından her puan sapması ödülü bu oranda değiştirir. */
+export const DC_REWARD = 0.08;
 export const DEPTH_REWARD = [1, 1.35, 1.8];
 export const CAPTIVE_HOURS = 48;
 
@@ -125,29 +127,6 @@ export const DECOS: Record<string, { w: number; h: number; gold: number; block: 
   koyun: { w: 1, h: 1, gold: 35, block: false }, altin: { w: 1, h: 1, gold: 60, block: true },
   ordek: { w: 1, h: 1, gold: 99, block: false }, kule: { w: 2, h: 1, gold: 120, block: true },
 };
-
-/** '#' kara. Bina ve dekorlar yalnızca karaya konur. */
-export const ISLAND = [
-  '....##########....',
-  '..##############..',
-  '.################.',
-  '.################.',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '##################',
-  '.#################',
-  '.################.',
-  '..###############.',
-  '...############...',
-  '.....########.....',
-];
 
 export const MOD_POOL: Mod[] = [
   { type: 'av', n: 1 }, { type: 'koruma', n: 1 }, { type: 'kesif', n: 1 }, { type: 'harabe', n: 1 }, { type: 'elci', n: 1 },

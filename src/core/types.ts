@@ -141,7 +141,7 @@ export interface Run {
 export interface Loot { gold: number; mats: Mats; items: Item[]; xp: number; rep: number }
 
 export interface State {
-  v: 1;
+  v: 2;
   rng: number;
   nextId: number;
   created: number;

@@ -109,7 +109,7 @@ export const tr = {
     firstSteps: 'İlk adımlar',
     start: 'Sancağı kaldır', next: 'Devam', missions: 'Görevler', tavern: 'Taverna', brothers: 'Kardeşler', build: 'İnşa', bag: 'Sandık', close: 'Kapat', back: 'Geri', settings: 'Ayarlar',
     onRoad: 'Yoldakiler', rumors: 'Söylentiler', returned: 'Döndüler!', openLog: 'Günlüğü aç', left: 'kaldı', prepare: 'Ekip kur', dismissOffer: 'Geç', dcLabel: 'Zorluk', events: 'olay', people: 'kişi',
-    noOffers: 'Söylenti kalmadı. Birazdan yenisi gelir.', team: 'Ekip', leader: 'Önder', support: 'Destek', bond: 'Bağ', affinity: 'Yatkınlık', total: 'Ekip bonusu', chance: 'Başarı şansı',
+    noOffers: 'Söylenti kalmadı. Birazdan yenisi gelir.', team: 'Ekip', leader: 'Önder', support: 'Destek', joins: 'ekibe', needRoll: 'Zarda gereken', plusRoad: 'yol olayları bunu değiştirir', teamTip: 'Her ek kardeş +1 destek verir, işin ehli varsa +1 daha. Yol olaylarında en uygun kişi atar. Ama her giden tehlikeye de girer.', bond: 'Bağ', affinity: 'Yatkınlık', total: 'Ekip bonusu', chance: 'Başarı şansı',
     departAdv: 'Yola avantajla çıkar', departDis: 'Yola dezavantajla çıkar', rollDepart: 'Yola çıkış zarını at', pickTeam: 'En az bir kardeş seç', nobodyIdle: 'Boşta kardeş yok.', tapRoll: 'Zara dokun',
     departGood: 'Rüzgar arkanızda! Olaylarda avantaj, yol %15 kısa.', departMid: 'Yol açık. Sıradan bir yolculuk.', departBad: 'Uğursuz başlangıç. Olaylarda dezavantaj, fazladan bir olay, yol %15 uzun.',
     goodLuck: 'Yolları açık olsun', roadLog: 'Yol günlüğü', rollFinal: 'Kader zarını at', adv: 'avantaj', dis: 'dezavantaj', fate: 'Kader', saveRoll: 'Tehlike zarı', loot: 'Ganimet', none: 'Yok',
