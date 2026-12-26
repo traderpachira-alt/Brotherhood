@@ -1,0 +1,376 @@
+import { BUILDINGS, CAPTIVE_HOURS, DAY, DECOS, HOUR, ISLAND, MIN, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
+import { addXp, ageOf, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf } from './brothers';
+import { makeOffer, rescueOffer, startRun, teamOf } from './missions';
+import { Rng } from './rng';
+import { MATS, type Brother, type Building, type BuildingType, type Deco, type Item, type Mats, type Offer, type Path, type Run, type Slot, type Stat, type State } from './types';
+
+export type Fail = string | null; // null = oldu, metin = neden olmadı (text.fail anahtarı)
+
+export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+
+export function newGame(now: number, seed = Math.floor(Math.random() * 2 ** 32)): State {
+  const s: State = {
+    v: 1, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
+    rep: { halvard: 0 }, brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
+    candidates: [], candidateDay: '', feastAt: 0, news: [], seen: {},
+  };
+  const rng = new Rng(s);
+  s.buildings.push({ id: s.nextId++, type: 'karargah', level: 1, x: 7, y: 5 }, { id: s.nextId++, type: 'taverna', level: 1, x: 3, y: 10 });
+  const wild: [string, number, number][] = [['cam1', 4, 1], ['cam2', 6, 1], ['cam1', 13, 1], ['hus1', 15, 3], ['cam2', 2, 4], ['cam1', 1, 6], ['hus2', 16, 7],
+    ['cali1', 6, 11], ['kaya', 13, 12], ['cam2', 15, 13], ['hus1', 3, 15], ['cali2', 10, 16], ['mantar', 5, 14], ['tabela', 6, 9], ['koyun', 12, 14], ['koyun', 13, 10]];
+  for (const [type, x, y] of wild) s.decos.push({ id: s.nextId++, type, x, y });
+  for (let i = 0; i < 3; i++) s.brothers.push(makeBrother(s, rng, 1, now));
+  s.items.push(makeItem(s, rng, 0, 'weapon', 'kilic'), makeItem(s, rng, 0, 'weapon', 'yay'), makeItem(s, rng, 0, 'weapon', 'asa'));
+  refreshCandidates(s, rng, now);
+  for (let i = 0; i < 3; i++) s.offers.push(makeOffer(s, rng, 1, now, i === 0 ? { type: 'av', depth: 1 } : { depth: i }));
+  return s;
+}
+
+// ---- Zaman
+export const offerSlots = (s: State) => 3 + Math.floor(level(s, 'taverna') / 2);
+export const keeperOf = (s: State) => s.brothers.find((b) => b.status === 'keeper');
+
+/** Saatlik net gelir; tavernacı yoksa yarım, asla eksiye düşmez. */
+export function tavernRate(s: State): { gross: number; wages: number; net: number } {
+  const k = keeperOf(s);
+  const base = TAVERN_INCOME[Math.max(0, level(s, 'taverna') - 1)];
+  const mult = k ? 1 + 0.1 * k.stats.kar + modsOf(k).reduce((a, m) => a + (m.tavern ?? 0), 0) : 0.5;
+  const gross = base * Math.max(0.3, mult);
+  const wages = headcount(s) * WAGE;
+  return { gross, wages, net: Math.max(0, gross - wages) };
+}
+export const moraleRest = (s: State) => 60 + Math.min(15, s.decos.length / 2);
+
+export function refreshCandidates(s: State, rng: Rng, now: number) {
+  const lv = level(s, 'taverna') || 1;
+  const wit = Math.max(0, keeperOf(s)?.stats.aki ?? 0);
+  s.candidateDay = dayKey(now);
+  s.candidates = [];
+  const n = 3 + Math.floor(lv / 2);
+  for (let i = 0; i < n; i++) {
+    // Taverna seviyesi çevresinde; kötü adaylar yüksek seviyede de az da olsa çıkar.
+    const r = rng.next() + wit * 0.03;
+    const grade = Math.max(1, Math.min(5, r < 0.12 ? rng.int(1, lv) : r < 0.45 ? lv - 1 : r < 0.9 ? lv : lv + 1));
+    const b = makeBrother(s, rng, grade, now);
+    s.candidates.push({ id: s.nextId++, brother: b, grade, cost: Math.round(25 * grade ** 1.9 * (0.85 + rng.next() * 0.3)) });
+  }
+}
+
+/** Kapalı kalınan süreyi de kapsar; tek adımda da çok adımda da aynı mantıkla çalışır. */
+export function tick(s: State, now: number) {
+  if (now <= s.last) return;
+  const rng = new Rng(s);
+  const dt = now - s.last;
+  // Kasa bir günde dolar: uzun ara tavernadan sınırsız altın üretmesin.
+  s.gold += tavernRate(s).net * Math.min(dt, DAY) / HOUR;
+  const rest = moraleRest(s);
+  for (const b of s.brothers) {
+    if ((b.status === 'wounded' || b.status === 'training') && now >= b.until) {
+      if (b.status === 'training' && b.training) {
+        b.stats[b.training.stat] = Math.min(STAT_MAX, b.stats[b.training.stat] + 1);
+        push(s, now, 'trained', b.name);
+      } else push(s, now, 'healed', b.name);
+      b.status = 'idle'; b.until = 0; delete b.training;
+    }
+    if (b.status !== 'mission' && b.status !== 'captive') {
+      const d = 4 * (dt / HOUR);
+      b.morale = b.morale < rest ? Math.min(rest, b.morale + d) : Math.max(rest, b.morale - d / 4);
+    }
+  }
+  for (const b of [...s.brothers]) {
+    if (b.status === 'captive' && now >= b.until && !s.runs.some((r) => r.offer.captive === b.id)) {
+      s.offers = s.offers.filter((o) => o.captive !== b.id);
+      bury(s, b, 'kayip', '', b.until);
+      push(s, now, 'lost', b.name);
+    }
+  }
+  s.offers = s.offers.filter((o) => o.captive || o.expires > now);
+  if (dayKey(now) !== s.candidateDay) { refreshCandidates(s, rng, now); push(s, now, 'newCandidates'); }
+  const lv = level(s, 'taverna') || 1;
+  while (regular(s).length < offerSlots(s) && now >= s.nextOffer) {
+    const easy = regular(s).some((o) => o.tier === 1);
+    const tier = !easy ? 1 : Math.min(5, rng.chance(0.2) ? lv + 1 : rng.int(Math.max(1, lv - 1), lv));
+    s.offers.push(makeOffer(s, rng, tier, now));
+    s.nextOffer = regular(s).length < 2 ? now : now + 2 * MIN;
+  }
+  s.last = now;
+}
+const regular = (s: State) => s.offers.filter((o) => !o.captive);
+function push(s: State, at: number, key: string, name?: string, n?: number) {
+  s.news.unshift({ at, key, ...(name ? { name } : {}), ...(n !== undefined ? { n } : {}) });
+  s.news.length = Math.min(s.news.length, 30);
+}
+
+// ---- Görev
+export function sendTeam(s: State, offerId: number, ids: number[], now: number): Run | string {
+  const offer = s.offers.find((o) => o.id === offerId);
+  if (!offer) return 'gone';
+  const team = [...new Set(ids)].map((id) => findBrother(s, id)).filter((b): b is Brother => !!b && b.status === 'idle');
+  if (!team.length || team.length !== ids.length) return 'team';
+  if (team.length > offer.size) return 'size';
+  const run = startRun(s, offer, team, now);
+  for (const b of team) { b.status = 'mission'; b.until = run.end; }
+  s.offers = s.offers.filter((o) => o !== offer);
+  s.nextOffer = Math.max(s.nextOffer, now + MIN);
+  s.runs.push(run);
+  return run;
+}
+export const isBack = (r: Run, now: number) => now >= r.end;
+
+export interface Claimed { run: Run; ranked: string[]; freed?: string; lostGear: boolean; gearBack: boolean }
+export function claimRun(s: State, id: number, now: number): Claimed | string {
+  const run = s.runs.find((r) => r.id === id);
+  if (!run || !isBack(run, now)) return 'notback';
+  const rng = new Rng(s);
+  const team = teamOf(s, run);
+  const T = TIERS[run.offer.tier - 1];
+  const fate = new Map(run.saves.map((x) => [x.who, x.fate]));
+  const home = team.filter((b) => !['oldu', 'esir'].includes(fate.get(b.id) ?? ''));
+  s.runs = s.runs.filter((r) => r !== run);
+  s.gold += run.loot.gold;
+  for (const m of MATS) s.mats[m] += run.loot.mats[m];
+  s.items.push(...run.loot.items);
+  s.rep.halvard = Math.max(-100, Math.min(100, s.rep.halvard + run.loot.rep));
+
+  const mood = { parlak: 10, basari: 6, kismi: 0, basarisiz: -8, felaket: -15 }[run.outcome];
+  const ranked: string[] = [];
+  const healMult = 1 - 0.12 * level(s, 'manastir');
+  for (const b of home) {
+    b.done++;
+    if (addXp(b, run.loot.xp)) ranked.push(b.name);
+    shift(b, mood);
+    if (fate.get(b.id) === 'yarali') { b.status = 'wounded'; b.until = now + T.heal * MIN * healMult; }
+    else { b.status = 'idle'; b.until = 0; }
+  }
+  for (let i = 0; i < home.length; i++) for (let j = i + 1; j < home.length; j++) {
+    const k = bondKey(home[i].id, home[j].id);
+    s.bonds[k] = (s.bonds[k] ?? 0) + 1;
+  }
+  let lostGear = false, gearBack = false;
+  for (const b of team) {
+    const f = fate.get(b.id);
+    if (f === 'oldu') {
+      const gear = Object.values(b.gear).filter((x): x is Item => !!x);
+      b.done++;
+      if (gear.length) { if (home.length) { s.items.push(...gear); gearBack = true; } else lostGear = true; }
+      bury(s, b, 'oldu', run.offer.type, now);
+    } else if (f === 'esir') {
+      b.status = 'captive'; b.until = now + CAPTIVE_HOURS * HOUR;
+      s.offers.unshift(rescueOffer(s, rng, run.offer, b, now));
+    }
+  }
+  let freed: string | undefined;
+  if (run.offer.captive) {
+    const c = findBrother(s, run.offer.captive);
+    if (c) {
+      if (run.outcome === 'parlak' || run.outcome === 'basari') {
+        freed = c.name; c.status = 'wounded'; c.until = now + T.heal * MIN * healMult;
+        for (const b of home) s.bonds[bondKey(b.id, c.id)] = bondOf(s, b.id, c.id) + 2;
+      } else if (now < c.until) s.offers.unshift(rescueOffer(s, rng, run.offer, c, now));
+      else { bury(s, c, 'kayip', '', now); push(s, now, 'lost', c.name); }
+      const again = s.offers.find((o) => o.captive === c.id);
+      if (again) again.expires = c.until;
+    }
+  }
+  return { run, ranked, ...(freed ? { freed } : {}), lostGear, gearBack };
+}
+const shift = (b: Brother, n: number) => { b.morale = Math.max(0, Math.min(100, b.morale + n)); };
+
+function bury(s: State, b: Brother, cause: 'oldu' | 'kayip', mission: string, at: number) {
+  s.graves.unshift({ name: b.name, face: b.face, rank: b.rank, age: ageOf(b, at), done: b.done, origin: b.origin, cause, mission, at });
+  s.brothers = s.brothers.filter((x) => x !== b);
+  const calm = level(s, 'mezarlik') ? 0.6 : 1;
+  for (const o of s.brothers) shift(o, -calm * [6, 14, 26][bondLevel(bondOf(s, o.id, b.id))]);
+  for (const k of Object.keys(s.bonds)) if (k.split('|').includes(String(b.id))) delete s.bonds[k];
+}
+export const dismissOffer = (s: State, id: number, now: number) => {
+  s.offers = s.offers.filter((o) => o.id !== id || o.captive);
+  s.nextOffer = Math.max(s.nextOffer, now + MIN);
+};
+
+// ---- Kardeşler
+export function candidateCost(s: State, c: { cost: number }): number {
+  // Kimse kalmadıysa ilk gelen gönüllüdür; oyun kilitlenmesin.
+  return s.brothers.some((b) => b.status !== 'captive') ? c.cost : 0;
+}
+export function recruit(s: State, id: number, now: number): Fail {
+  const c = s.candidates.find((x) => x.id === id);
+  if (!c) return 'gone';
+  if (headcount(s) >= capacity(s)) return 'full';
+  const cost = candidateCost(s, c);
+  if (s.gold < cost) return 'gold';
+  s.gold -= cost;
+  c.brother.joined = now;
+  s.brothers.push(c.brother);
+  s.candidates = s.candidates.filter((x) => x !== c);
+  return null;
+}
+export function dismiss(s: State, id: number): Fail {
+  const b = findBrother(s, id);
+  if (!b || !['idle', 'keeper'].includes(b.status)) return 'busy';
+  s.items.push(...Object.values(b.gear).filter((x): x is Item => !!x));
+  s.brothers = s.brothers.filter((x) => x !== b);
+  for (const k of Object.keys(s.bonds)) if (k.split('|').includes(String(id))) delete s.bonds[k];
+  return null;
+}
+export function setKeeper(s: State, id: number | null): Fail {
+  const b = id === null ? null : findBrother(s, id);
+  if (id !== null && (!b || b.status !== 'idle')) return 'busy';
+  const old = keeperOf(s);
+  if (old) old.status = 'idle';
+  if (b) b.status = 'keeper';
+  return null;
+}
+export const trainerOf = (st: Stat) => (Object.keys(BUILDINGS) as BuildingType[]).find((t) => BUILDINGS[t].train?.includes(st))!;
+/** Bina seviyesi eğitilebilecek en yüksek değeri belirler. */
+export const trainCap = (s: State, st: Stat) => { const l = level(s, trainerOf(st)); return l ? Math.min(STAT_MAX, l + 1) : -9; };
+export function train(s: State, id: number, st: Stat, now: number): Fail {
+  const b = findBrother(s, id);
+  if (!b || b.status !== 'idle') return 'busy';
+  const type = trainerOf(st);
+  if (!level(s, type)) return 'nobuilding';
+  if (b.stats[st] + 1 > trainCap(s, st)) return 'cap';
+  if (s.brothers.filter((x) => x.training?.building === type).length >= level(s, type)) return 'slots';
+  const c = TRAIN[b.stats[st] + 1];
+  if (s.gold < c.gold) return 'gold';
+  s.gold -= c.gold;
+  b.status = 'training'; b.until = now + c.min * MIN; b.training = { stat: st, building: type };
+  return null;
+}
+export function pickTalent(s: State, id: number, t: string): Fail {
+  const b = findBrother(s, id);
+  if (!b || b.picks < 1 || b.talents.includes(t)) return 'gone';
+  b.talents.push(t); b.picks--;
+  return null;
+}
+export const feastCost = (s: State) => 12 * headcount(s) * (level(s, 'taverna') || 1);
+export function feast(s: State, now: number): Fail {
+  if (now < s.feastAt) return 'feast';
+  if (s.gold < feastCost(s)) return 'gold';
+  s.gold -= feastCost(s);
+  s.feastAt = now + 8 * HOUR;
+  for (const b of s.brothers) if (!['mission', 'captive'].includes(b.status)) shift(b, 20);
+  return null;
+}
+
+// ---- Eşya
+export function equip(s: State, id: number, itemId: number): Fail {
+  const b = findBrother(s, id), it = s.items.find((x) => x.id === itemId);
+  if (!b || !it) return 'gone';
+  if (b.status === 'mission' || b.status === 'captive') return 'busy';
+  s.items = s.items.filter((x) => x !== it);
+  const old = b.gear[it.slot];
+  if (old) s.items.push(old);
+  b.gear[it.slot] = it;
+  return null;
+}
+export function unequip(s: State, id: number, slot: Slot): Fail {
+  const b = findBrother(s, id), it = b?.gear[slot];
+  if (!b || !it) return 'gone';
+  if (b.status === 'mission' || b.status === 'captive') return 'busy';
+  delete b.gear[slot]; s.items.push(it);
+  return null;
+}
+const matOf = (i: Item) => (i.slot === 'weapon' ? 'demir' : i.slot === 'armor' ? 'deri' : 'run') as keyof Mats;
+export const scrapValue = (i: Item): Partial<Mats> => ({ [matOf(i)]: 1 + i.rarity * 2 });
+export function scrap(s: State, itemId: number): Fail {
+  const it = s.items.find((x) => x.id === itemId);
+  if (!it) return 'gone';
+  addMats(s, scrapValue(it), 1);
+  s.items = s.items.filter((x) => x !== it);
+  return null;
+}
+export const upgradeCost = (i: Item): Cost => ({ gold: [40, 90, 220, 600, 1500][i.rarity], mats: { [matOf(i)]: 2 + i.rarity * 3, parca: 1 + i.rarity } });
+export function upgradeItem(s: State, itemId: number): Fail {
+  const it = s.items.find((x) => x.id === itemId) ?? s.brothers.flatMap((b) => Object.values(b.gear)).find((x) => x?.id === itemId);
+  if (!it) return 'gone';
+  if (it.up) return 'maxed';
+  if (it.slot === 'charm') return 'charm';
+  if (level(s, 'demirci') < Math.max(1, it.rarity)) return 'smith';
+  return pay(s, upgradeCost(it)) ?? (it.up = 1, null);
+}
+export const craftCost = (slot: Slot): Cost => ({ gold: 45, mats: slot === 'weapon' ? { demir: 3 } : slot === 'armor' ? { deri: 3 } : { run: 2, parca: 1 } });
+export function craft(s: State, slot: Slot, path?: Path): Item | string {
+  const l = level(s, 'demirci');
+  if (!l) return 'nobuilding';
+  const f = pay(s, craftCost(slot));
+  if (f) return f;
+  const rng = new Rng(s);
+  let r = 0;
+  while (r < Math.min(3, l) && rng.chance(0.12 + 0.09 * l)) r++;
+  const it = makeItem(s, rng, r, slot, path);
+  s.items.push(it);
+  return it;
+}
+
+// ---- İnşa
+export interface Cost { gold: number; mats: Partial<Mats> }
+export const canPay = (s: State, c: Cost) => s.gold >= c.gold && MATS.every((m) => s.mats[m] >= (c.mats[m] ?? 0));
+const addMats = (s: State, m: Partial<Mats>, k: number) => { for (const x of MATS) s.mats[x] += k * (m[x] ?? 0); };
+function pay(s: State, c: Cost): Fail {
+  if (s.gold < c.gold) return 'gold';
+  if (!canPay(s, c)) return 'mats';
+  s.gold -= c.gold; addMats(s, c.mats, -1);
+  return null;
+}
+/** Seviye 0 -> 1 kurma, üstü yükseltme bedeli. */
+export function buildCost(type: BuildingType, toLevel: number): Cost {
+  const d = BUILDINGS[type], k = toLevel - 1;
+  const mats = Object.fromEntries(Object.entries(d.mats).map(([m, n]) => [m, Math.round(n * 2 ** k)])) as Partial<Mats>;
+  return { gold: Math.round((d.gold * 3.1 ** k) / 5) * 5, mats };
+}
+export function footprint(kind: 'b' | 'd', type: string) { return kind === 'b' ? BUILDINGS[type as BuildingType] : DECOS[type]; }
+export const isLand = (x: number, y: number) => ISLAND[y]?.[x] === '#';
+export function canPlace(s: State, kind: 'b' | 'd', type: string, x: number, y: number, ignore?: number): boolean {
+  const f = footprint(kind, type);
+  for (let i = 0; i < f.w; i++) for (let j = 0; j < f.h; j++) if (!isLand(x + i, y + j)) return false;
+  // Kapının önü (alt sıra) açık kalsın ki kardeşler girip çıkabilsin.
+  const hit = (ox: number, oy: number, w: number, h: number) => x < ox + w && x + f.w > ox && y < oy + h && y + f.h > oy;
+  if (kind === 'b' && !Array.from({ length: f.w }, (_, i) => i).some((i) => isLand(x + i, y + f.h))) return false;
+  return !s.buildings.some((b) => b.id !== ignore && hit(b.x, b.y, BUILDINGS[b.type].w, BUILDINGS[b.type].h))
+    && !s.decos.some((d) => d.id !== ignore && hit(d.x, d.y, DECOS[d.type].w, DECOS[d.type].h));
+}
+export function build(s: State, type: BuildingType, x: number, y: number): Building | string {
+  if (level(s, type)) return 'gone';
+  if (!canPlace(s, 'b', type, x, y)) return 'place';
+  const f = pay(s, buildCost(type, 1));
+  if (f) return f;
+  const b: Building = { id: s.nextId++, type, level: 1, x, y };
+  s.buildings.push(b);
+  return b;
+}
+export function placeDeco(s: State, type: string, x: number, y: number): Deco | string {
+  if (!canPlace(s, 'd', type, x, y)) return 'place';
+  const f = pay(s, { gold: DECOS[type].gold, mats: {} });
+  if (f) return f;
+  const d: Deco = { id: s.nextId++, type, x, y };
+  s.decos.push(d);
+  return d;
+}
+export function move(s: State, id: number, x: number, y: number): Fail {
+  const b = s.buildings.find((q) => q.id === id), d = s.decos.find((q) => q.id === id);
+  const o = b ?? d;
+  if (!o) return 'gone';
+  if (!canPlace(s, b ? 'b' : 'd', o.type, x, y, id)) return 'place';
+  o.x = x; o.y = y;
+  return null;
+}
+export function removeDeco(s: State, id: number): Fail {
+  const d = s.decos.find((q) => q.id === id);
+  if (!d) return 'gone';
+  s.decos = s.decos.filter((q) => q !== d);
+  s.gold += Math.floor(DECOS[d.type].gold / 2);
+  return null;
+}
+export function upgradeBlock(s: State, b: Building): Fail {
+  if (b.level >= BUILDINGS[b.type].max) return 'maxed';
+  if (b.type !== 'karargah' && b.level >= level(s, 'karargah')) return 'hq';
+  return null;
+}
+export function upgradeBuilding(s: State, id: number): Fail {
+  const b = s.buildings.find((q) => q.id === id);
+  if (!b) return 'gone';
+  return upgradeBlock(s, b) ?? pay(s, buildCost(b.type, b.level + 1)) ?? (b.level++, null);
+}
+
+export type { Offer };

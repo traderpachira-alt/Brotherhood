@@ -168,7 +168,7 @@ Her krallıkla -100 ile +100 arası ayrı itibar.
 
 - Oyun kuralları (zar, ekonomi, görev, yaşlanma) Phaser'dan bağımsız saf TypeScript modülleri; birim testli.
 - İlerleme zaman damgalarından hesaplanır, arka planda çalışan bir şeye gerek yoktur.
-- Kayıt tarayıcıda, sürüm numaralı; dosya olarak dışa ve içe aktarılabilir.
+- Kayıt tarayıcıda, sürüm numaralı; metin olarak kopyalanıp başka cihaza taşınabilir.
 - Metinler ve denge sayıları koddan ayrı veri dosyalarında.
 
 ### Görseller
@@ -179,9 +179,11 @@ Yapımcı: Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Oyun istene
 
 ## 12. Yol haritası
 
-1. **İlk sürüm, çekirdek döngü:** Serbest yerleşimli karargah, dolaşan kardeşler, taverna ve tavernacı, adaylar, eğitim, zarlı görevler, yaralanma, esaret, ölüm, 3 temel ekipman yuvası, tek krallık (Halvard), çevrimdışı ilerleme, kayıt.
+1. **İlk sürüm, çekirdek döngü (oynanabilir):** Serbest yerleşimli karargah, dolaşan kardeşler, taverna ve tavernacı, adaylar, eğitim, zarlı görevler, yaralanma, esaret, ölüm, 3 temel ekipman yuvası, tek krallık (Halvard), çevrimdışı ilerleme, kayıt.
 2. **Dünya:** Diğer üç krallık, itibar dengesi, casusluk ve suikast, kervanlar.
 3. **Nesiller:** Yaşlanma, emeklilik, çağ kapatma, miras, ana hikaye.
 4. **Derinlik:** 6 yuva, setler, reçeteler, büyüler, kişisel görevler, ses ve müzik, İngilizce.
+
+İlk sürümde eklenen ayrıntılar: çevrimdışı taverna geliri en fazla 24 saat birikir; adaylar gece yarısı yenilenir; hiç kardeş kalmazsa adaylar bedavadır; binalar anında kurulur; süsler dinlenme moralini yükseltir; Karizma eğitimi karargahta verilir. Otomatik oyuncu denemelerinde (günde 6 giriş, 40 gün) karargah en üst seviyeye 15-18. günde ulaştı, 10-20 kardeş kaybedildi.
 
 Kardeşlerin doğum zamanı ilk sürümden itibaren kaydedilir, böylece 3. aşama eski kayıtları bozmaz.
