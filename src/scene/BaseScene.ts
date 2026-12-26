@@ -1,10 +1,10 @@
 import * as Phaser from 'phaser';
-import { enemy, free, old } from '../assets';
+import { COLOR, enemy, free, old } from '../assets';
 import { BUILDINGS, DECOS } from '../core/data';
 import { BRIDGES, MAP_H as H, MAP_W as W, PLAZA, RAMPS, SAND, SCENERY, TERRAIN, canStep, height, isBridge, isLand, isRamp, isWalkable, layers } from '../core/map';
 import { pathOf } from '../core/brothers';
 import { canPlace, footprint, isBack } from '../core/game';
-import type { Brother, State } from '../core/types';
+import { KINGDOMS, type Brother, type State } from '../core/types';
 import { T } from '../text';
 
 export const TILE = 64;
@@ -16,6 +16,7 @@ export interface Hooks {
   tapBuilding(id: number): void;
   tapBrother(id: number): void;
   tapRun(id: number): void;
+  tapVisitor(kind: 'caravan' | 'raid'): void;
   ghost(valid: boolean): void;
   arrangePick(kind: 'b' | 'd', id: number): void;
 }
@@ -71,7 +72,11 @@ export class BaseScene extends Phaser.Scene {
   arranging = false;
   private drag: { x: number; y: number; moved: boolean; onGhost: boolean } | null = null;
   private pinch = 0;
-  private bubbles: { t: Phaser.GameObjects.Text; w: Walker; end: number }[] = [];
+  private bubbles: { t: Phaser.GameObjects.Text; w: { sprite: Phaser.GameObjects.Sprite }; end: number }[] = [];
+  /** Tavernadaki kervancı ve kıyıdaki baskıncılar. */
+  private visitors: { kind: 'caravan' | 'raid'; sprite: Phaser.GameObjects.Sprite }[] = [];
+  private visitorObjs: Phaser.GameObjects.GameObject[] = [];
+  private visitorSig = '';
   private nextTalk = 3000;
   private clouds: Phaser.GameObjects.Image[] = [];
   ready = false;
@@ -86,6 +91,7 @@ export class BaseScene extends Phaser.Scene {
     for (const n of TUFTS) L.image(`tuft${n}`, old(`Deco/${n}`));
     L.image('s-maden', old('Resources/Gold Mine/GoldMine_Active')); L.image('s-kulube', old('Factions/Goblins/Buildings/Wood_House/Goblin_House'));
     L.spritesheet('s-magara', enemy('Caveborn/Cave/Cave_Idle'), { frameWidth: 192, frameHeight: 192 });
+    for (const k of KINGDOMS) { L.spritesheet(`v-${k}`, free(`Units/${COLOR[k]} Units/Pawn/Pawn_Idle Gold`), { frameWidth: 192, frameHeight: 192 }); L.spritesheet(`w-${k}`, free(`Units/${COLOR[k]} Units/Warrior/Warrior_Idle`), { frameWidth: 192, frameHeight: 192 }); }
     L.spritesheet('boat', enemy('Pirate Fish/Boat/Boat_Idle'), { frameWidth: 256, frameHeight: 256 });
     L.image('water', free('Terrain/Tileset/Water Background color'));
     L.spritesheet('foam', free('Terrain/Tileset/Water Foam'), { frameWidth: 192, frameHeight: 192 });
@@ -106,7 +112,7 @@ export class BaseScene extends Phaser.Scene {
     for (const [k, u] of Object.entries(UNIT)) { anim(`u-${k}-idle`, u.idle[1], 8); anim(`u-${k}-run`, u.run[1], 10); anim(`u-${k}-act`, u.act[1], 9, 0); }
 
     this.add.tileSprite(W * TILE / 2, H * TILE / 2, W * TILE * 5, H * TILE * 5, 'water').setDepth(-1000);
-    anim('s-magara', 8, 7); anim('boat', 8, 7);
+    anim('s-magara', 8, 7); for (const k of KINGDOMS) { anim(`v-${k}`, 8, 8); anim(`w-${k}`, 8, 8); } anim('boat', 8, 7);
     this.ground();
     for (const o of SCENERY) this.scenery(o.type, o.x, o.y, o.w, o.h);
     [[-1.5, 6, 1], [31, 6.5, 2], [2.5, 18, 3], [31.5, 22, 4], [13, -1.5, 2], [9, 28.5, 1], [19, 27.5, 3], [3, 8.5, 4]].forEach(([x, y, k]) =>
@@ -218,6 +224,8 @@ export class BaseScene extends Phaser.Scene {
     const s = this.hooks.state();
     if (!this.arranging) {
       const near = [...this.walkers.values()].map((k) => ({ k, d: Phaser.Math.Distance.Between(w.x, w.y, k.sprite.x, k.sprite.y - 24) })).filter((q) => q.d < 44).sort((a, b) => a.d - b.d)[0];
+      const guest = this.visitors.find((v) => Phaser.Math.Distance.Between(w.x, w.y, v.sprite.x, v.sprite.y - 24) < 44);
+      if (guest) { this.hooks.tapVisitor(guest.kind); return; }
       if (near) { near.k.run !== undefined ? this.hooks.tapRun(near.k.run) : this.hooks.tapBrother(near.k.id); return; }
     }
     const tx = w.x / TILE, ty = w.y / TILE;
@@ -332,6 +340,7 @@ export class BaseScene extends Phaser.Scene {
   private anim = (w: Walker): Anims => ({ idle: `u-${w.look}-idle`, run: `u-${w.look}-run`, act: `u-${w.look}-act` });
   syncWalkers() {
     if (!this.ready) return;
+    this.syncVisitors();
     const s = this.hooks.state(), want = new Map<string, { b: Brother; run?: number }>();
     for (const b of s.brothers) if (!['mission', 'captive'].includes(b.status)) want.set(`b${b.id}`, { b });
     for (const r of s.runs) if (isBack(r, this.hooks.now())) for (const id of r.team) { const b = s.brothers.find((q) => q.id === id); if (b) want.set(`r${id}`, { b, run: r.id }); }
@@ -352,6 +361,26 @@ export class BaseScene extends Phaser.Scene {
       const goal = b.status === 'training' ? 'train' : b.status === 'keeper' ? 'post' : b.status === 'wounded' ? 'rest' : null;
       if (goal && w.goal !== goal) { w.goal = goal; w.wait = 0; w.path = []; } else if (!goal && ['train', 'post', 'rest'].includes(w.goal)) w.goal = 'wander';
     }
+  }
+  /** Kervan ve baskın haritada görünsün; dokununca ilgili ekran açılır. */
+  private syncVisitors() {
+    const s = this.hooks.state(), raid = s.offers.find((o) => o.type === 'savunma') ?? s.runs.find((r) => r.offer.type === 'savunma')?.offer, tav = s.buildings.find((b) => b.type === 'taverna')!;
+    const sig = [s.caravan?.id, raid?.id, tav.x, tav.y].join();
+    const stuck = this.visitors.some((v) => this.blockedAt(v.sprite.x, v.sprite.y));
+    if (sig === this.visitorSig && !stuck) return;
+    this.visitorSig = sig;
+    this.bubbles = this.bubbles.filter((b) => !this.visitors.some((v) => v.sprite === b.w.sprite) || (b.t.destroy(), false));
+    this.visitorObjs.forEach((o) => o.destroy()); this.visitorObjs = []; this.visitors = [];
+    const stand = (kind: 'caravan' | 'raid', key: string, x: number, y: number, flip = false) => {
+      const at = this.free(x, y), px = at.x * TILE + 32, py = at.y * TILE + 40;
+      const sprite = this.add.sprite(px, py, key).setOrigin(0.5, 0.68).setDepth(py).setFlipX(flip).play({ key, startFrame: (x * 3) % 8 });
+      this.visitors.push({ kind, sprite }); this.visitorObjs.push(sprite);
+      return sprite;
+    };
+    const mark = (at: Phaser.GameObjects.Sprite, color: string) => this.visitorObjs.push(this.add.text(at.x, at.y - 84, '!', { fontFamily: FONT, fontSize: '40px', color, stroke: '#23263a', strokeThickness: 8 }).setOrigin(0.5).setDepth(4100).setResolution(2));
+    const boat = (x: number, y: number) => this.visitorObjs.push(this.add.sprite(x * TILE, y * TILE, 'boat').setDepth(-839).play({ key: 'boat', startFrame: 2 }));
+    if (s.caravan) { mark(stand('caravan', `v-${s.caravan.from}`, tav.x + 2, tav.y + 2, true), '#7ff0a0'); boat(9.2, 26.4); }
+    if (raid?.target) { const w = [13, 15, 17].map((x, i) => stand('raid', `w-${raid.target}`, x, 24 + (i % 2), i === 2)); mark(w[1], '#ff6b6b'); boat(20.6, 26.2); }
   }
   private drop(w: Walker) { w.sprite.destroy(); w.hit.destroy(); w.bang?.destroy(); this.bubbles = this.bubbles.filter((b) => b.w !== w || (b.t.destroy(), false)); }
   private blockedAt = (x: number, y: number) => this.blocked[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] ?? true;
@@ -411,7 +440,7 @@ export class BaseScene extends Phaser.Scene {
     if (go(this.free(here.x + Math.floor(Math.random() * 11) - 5, here.y + Math.floor(Math.random() * 9) - 4))) return;
     w.wait = 1500 + Math.random() * 2500;
   }
-  private say(w: Walker, text: string) {
+  private say(w: { sprite: Phaser.GameObjects.Sprite }, text: string) {
     if (this.bubbles.some((b) => b.w === w)) return;
     const t = this.add.text(w.sprite.x, w.sprite.y - 78, text, { fontFamily: '"Alegreya Sans", sans-serif', fontStyle: '500', fontSize: '22px', color: '#23263a', backgroundColor: '#f6ead0', padding: { x: 9, y: 4 }, wordWrap: { width: 230 }, align: 'center' }).setOrigin(0.5, 1).setDepth(4200).setResolution(2);
     this.bubbles.push({ t, w, end: this.time.now + 3200 });
@@ -433,7 +462,9 @@ export class BaseScene extends Phaser.Scene {
     if (time > this.nextTalk && !this.placing) {
       this.nextTalk = time + 5000 + Math.random() * 6000;
       const back = [...this.walkers.values()].filter((w) => w.run !== undefined), pool = back.length ? back : [...this.walkers.values()];
-      if (pool.length) { const w = pool[Math.floor(Math.random() * pool.length)]; this.say(w, pickOne(back.length ? T.greet : w.goal === 'mourn' ? T.mourn : T.chatter)); }
+      const guest = this.visitors.length && Math.random() < 0.35 ? pickOne(this.visitors) : null;
+      if (guest) this.say(guest, pickOne(guest.kind === 'raid' ? T.raider : T.merchant));
+      else if (pool.length) { const w = pool[Math.floor(Math.random() * pool.length)]; this.say(w, pickOne(back.length ? T.greet : w.goal === 'mourn' ? T.mourn : T.chatter)); }
     }
   }
   private arrive(w: Walker) {

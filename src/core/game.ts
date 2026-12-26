@@ -1,9 +1,9 @@
-import { BUILDINGS, CAPTIVE_HOURS, DAY, DECOS, HOUR, MIN, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
-import { addXp, ageOf, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf } from './brothers';
+import { BUILDINGS, CAPTIVE_HOURS, CARAVAN, DAY, DECOS, GIFT, HOUR, ITEM_PRICE, ITEM_SELL, KINGDOM, MIN, RAID, REP, ROYAL, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
+import { addXp, ageOf, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf, rollRarity } from './brothers';
 import { height, isLand } from './map';
-import { makeOffer, rescueOffer, startRun, teamOf } from './missions';
+import { hostiles, knownKingdoms, makeOffer, raidOffer, rescueOffer, royalOffer, startRun, teamOf } from './missions';
 import { Rng } from './rng';
-import { MATS, type Brother, type Building, type BuildingType, type Deco, type Item, type Mats, type Offer, type Path, type Run, type Slot, type Stat, type State } from './types';
+import { KINGDOMS, MATS, type Brother, type Building, type BuildingType, type Caravan, type Deco, type Good, type Item, type Kingdom, type Mat, type Mats, type Offer, type Path, type Run, type Slot, type Stat, type State } from './types';
 
 export type Fail = string | null; // null = oldu, metin = neden olmadı (text.fail anahtarı)
 
@@ -11,8 +11,8 @@ export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFul
 
 export function newGame(now: number, seed = Math.floor(Math.random() * 2 ** 32)): State {
   const s: State = {
-    v: 2, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
-    rep: { halvard: 0 }, brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
+    v: 3, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
+    rep: { halvard: 0, karmen: 0, solmira: 0, morvane: 0 }, met: { halvard: true }, royalAt: {}, giftAt: {}, caravan: null, nextCaravan: now + 20 * MIN, raidAt: 0, brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
     candidates: [], candidateDay: '', feastAt: 0, news: [], seen: {},
   };
   const rng = new Rng(s);
@@ -55,6 +55,11 @@ export function refreshCandidates(s: State, rng: Rng, now: number) {
     const b = makeBrother(s, rng, grade, now);
     s.candidates.push({ id: s.nextId++, brother: b, grade, cost: Math.round(25 * grade ** 1.9 * (0.85 + rng.next() * 0.3)) });
   }
+  // Dost krallıklardan, sıradan adaylardan bir kademe iyi gönüllüler gelir.
+  for (const k of knownKingdoms(s)) if (s.rep[k] >= REP.ally || (s.rep[k] >= REP.friend && rng.chance(0.4))) {
+    const grade = Math.min(5, lv + 1), b = makeBrother(s, rng, grade, now);
+    s.candidates.unshift({ id: s.nextId++, brother: { ...b, home: k }, grade, cost: Math.round(25 * grade ** 1.9) });
+  }
 }
 
 /** Kapalı kalınan süreyi de kapsar; tek adımda da çok adımda da aynı mantıkla çalışır. */
@@ -85,8 +90,16 @@ export function tick(s: State, now: number) {
       push(s, now, 'lost', b.name);
     }
   }
+  for (const o of s.offers) if (o.type === 'savunma' && o.expires <= now) {
+    push(s, now, 'raided', undefined, plunder(s, 1).gold, o.target);
+    s.rep[o.target!] = Math.min(100, s.rep[o.target!] + 8); // hıncını aldı
+  }
   s.offers = s.offers.filter((o) => o.captive || o.expires > now);
-  if (dayKey(now) !== s.candidateDay) { refreshCandidates(s, rng, now); push(s, now, 'newCandidates'); }
+  world(s, rng, now);
+  if (dayKey(now) !== s.candidateDay) {
+    // Kırgınlık zamanla diner: günde bir puan.
+    for (const k of KINGDOMS) if (s.rep[k] < 0) s.rep[k] = Math.min(0, s.rep[k] + Math.max(1, Math.round(dt / DAY)));
+    refreshCandidates(s, rng, now); push(s, now, 'newCandidates'); }
   const lv = level(s, 'taverna') || 1;
   while (regular(s).length < offerSlots(s) && now >= s.nextOffer) {
     const easy = regular(s).some((o) => o.tier === 1);
@@ -96,9 +109,11 @@ export function tick(s: State, now: number) {
   }
   s.last = now;
 }
-const regular = (s: State) => s.offers.filter((o) => !o.captive);
-function push(s: State, at: number, key: string, name?: string, n?: number) {
-  s.news.unshift({ at, key, ...(name ? { name } : {}), ...(n !== undefined ? { n } : {}) });
+/** Kurtarma, baskın ve mühürlü görevler söylenti yeri tutmaz. */
+const special = (o: Offer) => !!o.captive || !!o.royal || o.type === 'savunma';
+const regular = (s: State) => s.offers.filter((o) => !special(o));
+function push(s: State, at: number, key: string, name?: string, n?: number, k?: Kingdom) {
+  s.news.unshift({ at, key, ...(name ? { name } : {}), ...(n !== undefined ? { n } : {}), ...(k ? { k } : {}) });
   s.news.length = Math.min(s.news.length, 30);
 }
 
@@ -118,7 +133,7 @@ export function sendTeam(s: State, offerId: number, ids: number[], now: number):
 }
 export const isBack = (r: Run, now: number) => now >= r.end;
 
-export interface Claimed { run: Run; ranked: string[]; freed?: string; lostGear: boolean; gearBack: boolean }
+export interface Claimed { run: Run; ranked: string[]; freed?: string; lostGear: boolean; gearBack: boolean; lost?: { gold: number; mats: Mats } }
 export function claimRun(s: State, id: number, now: number): Claimed | string {
   const run = s.runs.find((r) => r.id === id);
   if (!run || !isBack(run, now)) return 'notback';
@@ -131,7 +146,9 @@ export function claimRun(s: State, id: number, now: number): Claimed | string {
   s.gold += run.loot.gold;
   for (const m of MATS) s.mats[m] += run.loot.mats[m];
   s.items.push(...run.loot.items);
-  s.rep.halvard = Math.max(-100, Math.min(100, s.rep.halvard + run.loot.rep));
+  for (const k of KINGDOMS) s.rep[k] = Math.max(-100, Math.min(100, s.rep[k] + (run.loot.rep[k] ?? 0)));
+  const broke = run.offer.type === 'savunma' ? { parlak: 0, basari: 0, kismi: 0.5, basarisiz: 1, felaket: 1 }[run.outcome] : 0;
+  const lost = broke ? plunder(s, broke) : undefined;
 
   const mood = { parlak: 10, basari: 6, kismi: 0, basarisiz: -8, felaket: -15 }[run.outcome];
   const ranked: string[] = [];
@@ -173,7 +190,7 @@ export function claimRun(s: State, id: number, now: number): Claimed | string {
       if (again) again.expires = c.until;
     }
   }
-  return { run, ranked, ...(freed ? { freed } : {}), lostGear, gearBack };
+  return { run, ranked, ...(freed ? { freed } : {}), lostGear, gearBack, ...(lost ? { lost } : {}) };
 }
 const shift = (b: Brother, n: number) => { b.morale = Math.max(0, Math.min(100, b.morale + n)); };
 
@@ -185,9 +202,85 @@ function bury(s: State, b: Brother, cause: 'oldu' | 'kayip', mission: string, at
   for (const k of Object.keys(s.bonds)) if (k.split('|').includes(String(b.id))) delete s.bonds[k];
 }
 export const dismissOffer = (s: State, id: number, now: number) => {
-  s.offers = s.offers.filter((o) => o.id !== id || o.captive);
+  s.offers = s.offers.filter((o) => o.id !== id || o.captive || o.type === 'savunma');
   s.nextOffer = Math.max(s.nextOffer, now + MIN);
 };
+
+// ---- Dünya
+/** Tanışma, mühürlü görev, baskın ve kervan; hepsi zaman damgasıyla, uzun arada da en çok birer kez. */
+function world(s: State, rng: Rng, now: number) {
+  for (const k of KINGDOMS) if (!s.met[k] && (level(s, 'taverna') || 1) >= KINGDOM[k].unlock) meet(s, k, now);
+  for (const k of knownKingdoms(s)) if (s.rep[k] >= REP.friend && now >= (s.royalAt[k] ?? 0) && !s.offers.some((o) => o.royal && o.giver === k)) {
+    s.offers.unshift(royalOffer(s, rng, k, now)); s.royalAt[k] = now + ROYAL.every; push(s, now, 'royal', undefined, undefined, k);
+  }
+  const foes = hostiles(s);
+  if (!foes.length) { if (s.raidAt < now) s.raidAt = 0; }
+  else if (!s.raidAt) s.raidAt = now + RAID.first;
+  else if (now >= s.raidAt && !s.offers.some((o) => o.type === 'savunma') && !s.runs.some((r) => r.offer.type === 'savunma')) {
+    const k = rng.pick(foes);
+    s.offers.unshift(raidOffer(s, rng, k, now)); s.raidAt = now + RAID.every; push(s, now, 'raid', undefined, undefined, k);
+  }
+  if (s.caravan && now >= s.caravan.leaves) { s.nextCaravan = s.caravan.leaves + rng.int(CARAVAN.gapMin, CARAVAN.gapMax) * HOUR; s.caravan = null; }
+  if (!s.caravan && now >= s.nextCaravan) {
+    const from = knownKingdoms(s).filter((k) => s.rep[k] > REP.hostile);
+    if (from.length) { s.caravan = makeCaravan(s, rng, rng.pick(from), now); push(s, now, 'caravan', undefined, undefined, s.caravan.from); }
+  }
+}
+export function meet(s: State, k: Kingdom, now: number) { s.met[k] = true; push(s, now, 'met', undefined, undefined, k); }
+/** Baskıncıların götürdüğü; kasa ve sandığın bir kısmı, asla tamamı değil. */
+function plunder(s: State, k: number): { gold: number; mats: Mats } {
+  const gold = Math.floor(s.gold * RAID.gold * k), mats = { demir: 0, deri: 0, run: 0, parca: 0 };
+  s.gold -= gold;
+  for (const m of MATS) { mats[m] = Math.floor(s.mats[m] * RAID.mats * k); s.mats[m] -= mats[m]; }
+  return { gold, mats };
+}
+export function makeCaravan(s: State, rng: Rng, from: Kingdom, now: number): Caravan {
+  const lv = level(s, 'taverna') || 1, d = KINGDOM[from], goods: Good[] = [];
+  const price = (n: number) => Math.max(1, Math.round(n * (0.9 + rng.next() * 0.2)));
+  const wares = new Set<Mat>([...d.mats, rng.pick(MATS)]);
+  for (const mat of wares) { const n = 1 + lv * 2 + rng.int(0, lv); goods.push({ id: s.nextId++, mat, n, price: price(n * (12 + 9 * lv) * (d.mats.includes(mat) ? 0.85 : 1.15)) }); }
+  for (let i = 0; i < 1 + Math.ceil(lv / 2); i++) {
+    const item = makeItem(s, rng, Math.min(4, rollRarity(rng, lv, true)), i ? undefined : d.gear.slot, i ? undefined : d.gear.paths && rng.pick(d.gear.paths));
+    goods.push({ id: s.nextId++, item, price: price(ITEM_PRICE[item.rarity]) });
+  }
+  return { id: s.nextId++, from, goods, leaves: now + CARAVAN.stay };
+}
+/** İtibar ve tavernacının Karizması pazarlığa yansır. */
+export function priceOf(s: State, g: Good): number {
+  const k = keeperOf(s), from = s.caravan?.from;
+  return Math.max(1, Math.round(g.price * Math.max(0.6, 1 - (from ? s.rep[from] / 400 : 0) - (k ? Math.max(0, k.stats.kar) * 0.02 : 0))));
+}
+export function buyGood(s: State, id: number): Fail {
+  const g = s.caravan?.goods.find((x) => x.id === id);
+  if (!g) return 'gone';
+  const cost = priceOf(s, g);
+  if (s.gold < cost) return 'gold';
+  s.gold -= cost;
+  if ('mat' in g) s.mats[g.mat] += g.n; else s.items.push(g.item);
+  s.caravan!.goods = s.caravan!.goods.filter((x) => x !== g);
+  return null;
+}
+export const sellPrice = (i: Item) => Math.round(ITEM_SELL[i.rarity] * (i.up ? 1.4 : 1));
+export function sellItem(s: State, id: number): Fail {
+  const it = s.items.find((x) => x.id === id);
+  if (!it || !s.caravan) return 'gone';
+  s.gold += sellPrice(it);
+  s.items = s.items.filter((x) => x !== it);
+  return null;
+}
+export const giftGain = (s: State, k: Kingdom) => GIFT.rep * (s.rep[k] < 0 ? 2 : 1);
+export const giftCost = (s: State) => 40 * level(s, 'karargah') ** 2;
+/** Hediye dostluğun eşiğine kadar götürür, ötesi iş ister. */
+export function gift(s: State, k: Kingdom, now: number): Fail {
+  if (!s.met[k]) return 'gone';
+  if (s.rep[k] >= REP.friend - 1) return 'giftmax';
+  if (now < (s.giftAt[k] ?? 0)) return 'giftwait';
+  if (s.gold < giftCost(s)) return 'gold';
+  s.gold -= giftCost(s);
+  s.giftAt[k] = now + GIFT.every;
+  s.rep[k] = Math.min(REP.friend - 1, s.rep[k] + giftGain(s, k));
+  return null;
+}
 
 // ---- Kardeşler
 export function candidateCost(s: State, c: { cost: number }): number {
@@ -318,7 +411,7 @@ function pay(s: State, c: Cost): Fail {
 export function buildCost(type: BuildingType, toLevel: number): Cost {
   const d = BUILDINGS[type], k = toLevel - 1;
   const mats = Object.fromEntries(Object.entries(d.mats).map(([m, n]) => [m, Math.round(n * 2 ** k)])) as Partial<Mats>;
-  return { gold: Math.round((d.gold * 3.1 ** k) / 5) * 5, mats };
+  return { gold: Math.round((d.gold * 3.4 ** k) / 5) * 5, mats };
 }
 export function footprint(kind: 'b' | 'd', type: string) { return kind === 'b' ? BUILDINGS[type as BuildingType] : DECOS[type]; }
 export function canPlace(s: State, kind: 'b' | 'd', type: string, x: number, y: number, ignore?: number): boolean {

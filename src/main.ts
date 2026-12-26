@@ -27,7 +27,7 @@ addEventListener('resize', () => game.scale.resize(size().w, size().h));
 const scene = new BaseScene();
 app.scene = scene;
 const hooks = {
-  state: () => app.s, now: () => app.now(), tapBuilding: (id: number) => app.tapBuilding(id), tapBrother: (id: number) => app.tapBrother(id), tapRun: (id: number) => app.log(id),
+  state: () => app.s, now: () => app.now(), tapBuilding: (id: number) => app.tapBuilding(id), tapBrother: (id: number) => app.tapBrother(id), tapRun: (id: number) => app.log(id), tapVisitor: (k: 'caravan' | 'raid') => app.tapVisitor(k),
   ghost: (ok: boolean) => app.ghost(ok), arrangePick: (k: 'b' | 'd', id: number) => app.arrangePick(k, id),
 };
 // Harita yazıları yanlış yazı tipiyle çizilmesin.

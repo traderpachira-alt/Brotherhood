@@ -1,4 +1,4 @@
-import type { BuildingType, Mats, MissionType, Mod, Path, Stat, Tag } from './types';
+import type { BuildingType, Kingdom, Mat, Mats, MissionType, Mod, Path, Stat, Tag } from './types';
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -15,20 +15,22 @@ export const TRAIN: Record<number, { min: number; gold: number }> = {
 };
 
 export const TRAITS: Record<string, { mods: Mod[]; good: boolean; bans?: string[] }> = {
-  cesur: { good: true, mods: [{ tag: 'dovus', adv: 1 }, { save: -1 }], bans: ['korkak'] },
+  cesur: { good: true, mods: [{ tag: 'dovus', adv: 1 }, { type: 'kusatma', n: 1 }, { save: -1 }], bans: ['korkak'] },
   sansli: { good: true, mods: [{ reroll: true }] },
-  sadik: { good: true, mods: [{ type: 'koruma', n: 1 }, { type: 'kurtarma', adv: 1 }] },
+  sadik: { good: true, mods: [{ type: 'koruma', n: 1 }, { type: 'kurtarma', adv: 1 }, { type: 'savunma', n: 1 }] },
   iz_surucu: { good: true, mods: [{ tag: 'doga', adv: 1 }, { type: 'av', n: 1 }] },
-  golge: { good: true, mods: [{ tag: 'gizli', adv: 1 }, { type: 'kesif', n: 1 }], bans: ['gurultulu'] },
+  golge: { good: true, mods: [{ tag: 'gizli', adv: 1 }, { type: 'kesif', n: 1 }, { type: 'casusluk', n: 1 }], bans: ['gurultulu'] },
   tatli_dilli: { good: true, mods: [{ tag: 'halk', adv: 1 }, { type: 'elci', n: 1 }, { tavern: 0.15 }], bans: ['somurtkan'] },
   dayanikli: { good: true, mods: [{ save: 2 }], bans: ['ciliz'] },
   kitap_kurdu: { good: true, mods: [{ tag: 'buyu', adv: 1 }, { type: 'harabe', n: 1 }], bans: ['batil'] },
   usta_eller: { good: true, mods: [{ tag: 'tuzak', adv: 1 }] },
   acgozlu: { good: true, mods: [{ gold: 0.2 }, { type: 'elci', n: -1 }, { tavern: 0.25 }] },
+  sogukkanli: { good: true, mods: [{ type: 'suikast', n: 2 }, { save: 1 }], bans: ['vicdanli'] },
   korkak: { good: false, mods: [{ tag: 'dovus', adv: -1 }, { save: 2 }], bans: ['cesur'] },
   gurultulu: { good: false, mods: [{ tag: 'gizli', adv: -1 }, { type: 'av', n: 1 }], bans: ['golge'] },
   somurtkan: { good: false, mods: [{ tag: 'halk', adv: -1 }, { tavern: -0.2 }], bans: ['tatli_dilli'] },
   batil: { good: false, mods: [{ tag: 'buyu', adv: -1 }, { type: 'harabe', n: -1 }], bans: ['kitap_kurdu'] },
+  vicdanli: { good: false, mods: [{ type: 'suikast', adv: -1 }, { type: 'suikast', n: -1 }, { type: 'koruma', n: 1 }], bans: ['sogukkanli'] },
   sakar: { good: false, mods: [{ tag: 'tuzak', adv: -1 }], bans: ['usta_eller'] },
   ciliz: { good: false, mods: [{ save: -2 }], bans: ['dayanikli'] },
   sehirli: { good: false, mods: [{ tag: 'doga', adv: -1 }, { type: 'elci', n: 1 }], bans: ['iz_surucu'] },
@@ -36,20 +38,20 @@ export const TRAITS: Record<string, { mods: Mod[]; good: boolean; bans?: string[
 
 /** Rütbe atlayınca, taşıdığı silahın yolundan ve genel listeden seçilir. */
 export const TALENTS: Record<string, { path?: Path; mods: Mod[] }> = {
-  kalkan_duvari: { path: 'kilic', mods: [{ type: 'koruma', n: 1 }, { save: 1 }] },
+  kalkan_duvari: { path: 'kilic', mods: [{ type: 'koruma', n: 1 }, { type: 'savunma', n: 1 }, { save: 1 }] },
   one_atil: { path: 'kilic', mods: [{ tag: 'dovus', n: 2 }] },
   demir_irade: { path: 'kilic', mods: [{ save: 2 }] },
   dev_avcisi: { path: 'mizrak', mods: [{ type: 'av', n: 1 }, { tag: 'dovus', n: 1 }] },
   uzun_menzil: { path: 'mizrak', mods: [{ tag: 'dovus', adv: 1 }] },
-  saf_tut: { path: 'mizrak', mods: [{ save: 1 }, { type: 'kurtarma', n: 1 }] },
+  saf_tut: { path: 'mizrak', mods: [{ save: 1 }, { type: 'kurtarma', n: 1 }, { type: 'kusatma', n: 1 }] },
   sahin_goz: { path: 'yay', mods: [{ type: 'kesif', n: 1 }, { tag: 'doga', n: 1 }] },
   orman_yolu: { path: 'yay', mods: [{ tag: 'doga', adv: 1 }] },
   tuzak_bozan: { path: 'yay', mods: [{ tag: 'tuzak', n: 2 }] },
   sifaci: { path: 'asa', mods: [{ save: 2 }, { type: 'kurtarma', n: 1 }] },
   run_okuyan: { path: 'asa', mods: [{ type: 'harabe', n: 1 }, { tag: 'buyu', n: 1 }] },
   kutsama: { path: 'asa', mods: [{ reroll: true }] },
-  sessiz_adim: { path: 'hancer', mods: [{ tag: 'gizli', adv: 1 }] },
-  ince_dil: { path: 'hancer', mods: [{ type: 'elci', n: 1 }, { tag: 'halk', n: 1 }] },
+  sessiz_adim: { path: 'hancer', mods: [{ tag: 'gizli', adv: 1 }, { type: 'suikast', n: 1 }] },
+  ince_dil: { path: 'hancer', mods: [{ type: 'elci', n: 1 }, { type: 'casusluk', n: 1 }, { tag: 'halk', n: 1 }] },
   parmak_ucu: { path: 'hancer', mods: [{ gold: 0.2 }, { tag: 'tuzak', n: 1 }] },
   kidem: { mods: [{ n: 1 }] },
   hayatta_kalan: { mods: [{ save: 2 }] },
@@ -67,6 +69,10 @@ export const MISSION: Record<MissionType, { main: Stat; second: Stat; events: st
   kesif: { main: 'cev', second: 'aki', events: ['iz', 'devriye', 'firtina', 'ucurum', 'harita', 'tuzak', 'gece'], weight: 4 },
   harabe: { main: 'aki', second: 'cev', events: ['tuzak', 'run', 'hayalet', 'kapi', 'karanlik', 'in', 'fisilti'], weight: 4 },
   elci: { main: 'kar', second: 'aki', events: ['vergi', 'koylu', 'ziyafet', 'casus', 'haydut', 'soylu', 'fisilti'], weight: 3 },
+  casusluk: { main: 'kar', second: 'cev', events: ['kilik', 'muhafiz', 'belge', 'casus', 'ziyafet', 'soylu', 'devriye'], weight: 0 },
+  suikast: { main: 'cev', second: 'aki', events: ['kilik', 'muhafiz', 'zehir', 'cati', 'gece', 'devriye', 'vicdan'], weight: 0 },
+  kusatma: { main: 'guc', second: 'day', events: ['sur', 'mancinik', 'hendek', 'pusu', 'gece', 'kapi', 'firtina'], weight: 0 },
+  savunma: { main: 'day', second: 'guc', events: ['sur', 'mancinik', 'hendek', 'pusu', 'gece', 'koylu', 'haydut'], weight: 0 },
   kurtarma: { main: 'guc', second: 'cev', events: ['devriye', 'kapi', 'pusu', 'gece', 'tuzak', 'casus'], weight: 0 },
 };
 /** Olayda kullanılabilecek statlar; ekipten en uygun kişi atar. */
@@ -81,6 +87,11 @@ export const EVENTS: Record<string, { stats: Stat[]; tag: Tag }> = {
   run: { stats: ['aki'], tag: 'buyu' }, hayalet: { stats: ['aki', 'kar'], tag: 'buyu' },
   kapi: { stats: ['guc', 'cev'], tag: 'tuzak' }, karanlik: { stats: ['day'], tag: 'gizli' },
   fisilti: { stats: ['aki', 'day'], tag: 'buyu' }, ziyafet: { stats: ['day', 'kar'], tag: 'halk' },
+  kilik: { stats: ['kar', 'cev'], tag: 'gizli' }, muhafiz: { stats: ['cev', 'kar'], tag: 'gizli' },
+  belge: { stats: ['aki', 'cev'], tag: 'tuzak' }, zehir: { stats: ['aki', 'cev'], tag: 'tuzak' },
+  cati: { stats: ['cev', 'guc'], tag: 'gizli' }, vicdan: { stats: ['aki', 'day'], tag: 'halk' },
+  sur: { stats: ['guc', 'day'], tag: 'dovus' }, mancinik: { stats: ['aki', 'guc'], tag: 'tuzak' },
+  hendek: { stats: ['day', 'guc'], tag: 'dovus' }, avci: { stats: ['guc', 'cev'], tag: 'dovus' },
   casus: { stats: ['aki', 'cev'], tag: 'gizli' }, soylu: { stats: ['kar'], tag: 'halk' },
 };
 
@@ -130,7 +141,7 @@ export const DECOS: Record<string, { w: number; h: number; gold: number; block: 
 
 export const MOD_POOL: Mod[] = [
   { type: 'av', n: 1 }, { type: 'koruma', n: 1 }, { type: 'kesif', n: 1 }, { type: 'harabe', n: 1 }, { type: 'elci', n: 1 },
-  { type: 'kurtarma', n: 1 }, { tag: 'dovus', n: 1 }, { tag: 'gizli', n: 1 }, { tag: 'doga', n: 1 }, { tag: 'buyu', n: 1 },
+  { type: 'casusluk', n: 1 }, { type: 'suikast', n: 1 }, { type: 'kusatma', n: 1 }, { type: 'kurtarma', n: 1 }, { tag: 'dovus', n: 1 }, { tag: 'gizli', n: 1 }, { tag: 'doga', n: 1 }, { tag: 'buyu', n: 1 },
   { tag: 'halk', n: 1 }, { tag: 'tuzak', n: 1 }, { save: 1 }, { gold: 0.1 },
 ];
 export const STRONG_MODS: Mod[] = [
@@ -139,3 +150,37 @@ export const STRONG_MODS: Mod[] = [
 ];
 export const WEAPON_POWER = [1, 1, 2, 2, 3];
 export const ARMOR_SAVE = [1, 2, 3, 4, 5];
+
+// ---- Krallıklar
+export interface KingdomDef {
+  /** Kaçıncı taverna seviyesinde tanışılır. */
+  unlock: number;
+  rival: Kingdom;
+  jobs: Partial<Record<MissionType, number>>;
+  /** İşlerinin ek ödülü. */
+  perk: { gold?: number; xp?: number; item?: number; mats?: number };
+  /** Kervanının öne çıkan malları. */
+  mats: Mat[]; gear: { slot: 'weapon' | 'armor' | 'charm'; paths?: Path[] };
+  /** Mühürlü görev armağanının ilk özelliği. */
+  gift: Mod;
+}
+export const KINGDOM: Record<Kingdom, KingdomDef> = {
+  halvard: { unlock: 1, rival: 'karmen', jobs: { koruma: 4, av: 4, kesif: 2, casusluk: 1 }, perk: { xp: 0.2 }, mats: ['demir', 'deri'], gear: { slot: 'armor' }, gift: { save: 3 } },
+  karmen: { unlock: 2, rival: 'halvard', jobs: { kusatma: 5, av: 2, koruma: 1, suikast: 2 }, perk: { item: 0.5 }, mats: ['demir', 'parca'], gear: { slot: 'weapon', paths: ['kilic', 'mizrak'] }, gift: { tag: 'dovus', adv: 1 } },
+  solmira: { unlock: 2, rival: 'morvane', jobs: { elci: 3, koruma: 3, casusluk: 4 }, perk: { gold: 0.35 }, mats: ['deri', 'demir', 'run'], gear: { slot: 'weapon', paths: ['yay', 'hancer'] }, gift: { gold: 0.3 } },
+  morvane: { unlock: 3, rival: 'solmira', jobs: { harabe: 4, suikast: 4, casusluk: 2 }, perk: { mats: 0.5 }, mats: ['run', 'parca'], gear: { slot: 'charm' }, gift: { reroll: true } },
+};
+/** grudge: açık işler rakibi bundan aşağı itmez; gerisi gizli iş ve kuşatmayla olur. */
+export const REP = { grudge: -60, hostile: -30, known: 15, friend: 40, ally: 70 };
+/** İşi veren krallıkta sonuca göre itibar. */
+export const REP_GAIN = { parlak: 6, basari: 4, kismi: 1, basarisiz: -2, felaket: -4 };
+/** Gizli işte hedefin itibarından düşen: [fark edilince, yakalanınca]. */
+export const EXPOSED: Partial<Record<MissionType, [number, number]>> = { casusluk: [8, 16], suikast: [14, 28] };
+export const JOB_GOLD: Partial<Record<MissionType, number>> = { casusluk: 1.3, suikast: 1.5, kusatma: 1.15 };
+export const ROYAL = { dc: 2, gold: 1.7, xp: 1.3, every: 72 * HOUR, stay: 48 * HOUR };
+/** Kırgın krallıkta hediyenin etkisi iki kat. */
+export const GIFT = { rep: 4, every: 20 * HOUR };
+export const RAID = { warn: 16 * HOUR, first: 4 * HOUR, every: 60 * HOUR, gold: 0.2, mats: 0.15, hunter: 0.35 };
+export const CARAVAN = { stay: 10 * HOUR, gapMin: 4, gapMax: 9 };
+export const ITEM_PRICE = [70, 190, 560, 1700, 5200];
+export const ITEM_SELL = [8, 28, 85, 260, 850];

@@ -5,8 +5,12 @@ export type Stats = Record<Stat, number>;
 export const PATHS = ['kilic', 'mizrak', 'yay', 'asa', 'hancer'] as const;
 export type Path = (typeof PATHS)[number];
 
-export const MISSION_TYPES = ['av', 'koruma', 'kesif', 'harabe', 'elci', 'kurtarma'] as const;
+export const MISSION_TYPES = ['av', 'koruma', 'kesif', 'harabe', 'elci', 'casusluk', 'suikast', 'kusatma', 'kurtarma', 'savunma'] as const;
 export type MissionType = (typeof MISSION_TYPES)[number];
+
+export const KINGDOMS = ['halvard', 'karmen', 'solmira', 'morvane'] as const;
+export type Kingdom = (typeof KINGDOMS)[number];
+export type Rep = Partial<Record<Kingdom, number>>;
 
 export const TAGS = ['dovus', 'gizli', 'doga', 'buyu', 'halk', 'tuzak'] as const;
 export type Tag = (typeof TAGS)[number];
@@ -44,6 +48,8 @@ export interface Item {
   rarity: number; // 0-4
   up: number; // 0-1, demircide yükseltildi mi
   look: number; // ad seçimi
+  /** Kraliyet armağanıysa veren krallık. */
+  from?: Kingdom;
   mods: Mod[];
 }
 
@@ -69,6 +75,8 @@ export interface Brother {
   gear: Partial<Record<Slot, Item>>;
   done: number;
   joined: number;
+  /** Krallığından gelen kardeş, memleketiyle ilgili işlerde +1 katar. */
+  home?: Kingdom;
 }
 
 export interface Candidate {
@@ -104,7 +112,12 @@ export interface Offer {
   events: number;
   minutes: number;
   size: number;
-  halvard: boolean;
+  /** İşi veren krallık. */
+  giver?: Kingdom;
+  /** Casusluk, suikast ve kuşatmada hedef; savunmada saldıran. */
+  target?: Kingdom;
+  /** Dost krallığın mühürlü görevi. */
+  royal?: boolean;
   foe: number;
   expires: number;
   captive?: number;
@@ -137,11 +150,16 @@ export interface Run {
   outcome: Outcome;
   saves: SaveLog[];
   loot: Loot;
+  /** Gizli işlerde iz bırakıldı mı: 0 gizli, 1 fark edildi, 2 yakalandı. Zar atılmadıysa die yok. */
+  cover?: { die?: number; bonus: number; dc: number; level: 0 | 1 | 2 };
 }
-export interface Loot { gold: number; mats: Mats; items: Item[]; xp: number; rep: number }
+export interface Loot { gold: number; mats: Mats; items: Item[]; xp: number; rep: Rep }
+
+export type Good = { id: number; price: number } & ({ mat: Mat; n: number } | { item: Item });
+export interface Caravan { id: number; from: Kingdom; goods: Good[]; leaves: number }
 
 export interface State {
-  v: 2;
+  v: 3;
   rng: number;
   nextId: number;
   created: number;
@@ -150,7 +168,15 @@ export interface State {
   skip: number;
   gold: number;
   mats: Mats;
-  rep: { halvard: number };
+  rep: Record<Kingdom, number>;
+  met: Partial<Record<Kingdom, boolean>>;
+  /** Krallık başına: sonraki mühürlü görev ve sonraki hediye zamanı. */
+  royalAt: Rep;
+  giftAt: Rep;
+  caravan: Caravan | null;
+  nextCaravan: number;
+  /** Sonraki baskının zamanı; düşman yoksa 0. */
+  raidAt: number;
   brothers: Brother[];
   bonds: Record<string, number>;
   graves: Grave[];
@@ -166,4 +192,4 @@ export interface State {
   news: News[];
   seen: Record<string, boolean>;
 }
-export interface News { at: number; key: string; name?: string; n?: number }
+export interface News { at: number; key: string; name?: string; n?: number; k?: Kingdom }

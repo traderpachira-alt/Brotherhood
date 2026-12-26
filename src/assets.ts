@@ -1,6 +1,10 @@
+import type { Kingdom } from './core/types';
+
 /** Yalnızca burada eşleşen dosyalar derlemeye girer; ham paketlerin tamamı girmez. */
 const files: Record<string, string> = {
   ...import.meta.glob('../assets/tiny-swords/free-pack/Buildings/Black Buildings/{Archery,Barracks,Castle,House2,Monastery,Tower}.png', { eager: true, query: '?url', import: 'default' }),
+  ...import.meta.glob('../assets/tiny-swords/free-pack/Buildings/{Blue,Red,Yellow,Purple} Buildings/Castle.png', { eager: true, query: '?url', import: 'default' }),
+  ...import.meta.glob('../assets/tiny-swords/free-pack/Units/{Blue,Red,Yellow,Purple} Units/{Warrior/Warrior_Idle,Pawn/Pawn_Idle Gold}.png', { eager: true, query: '?url', import: 'default' }),
   ...import.meta.glob('../assets/tiny-swords/free-pack/Buildings/Yellow Buildings/House3.png', { eager: true, query: '?url', import: 'default' }),
   ...import.meta.glob('../assets/tiny-swords/free-pack/Units/Black Units/Warrior/Warrior_{Idle,Run,Attack1}.png', { eager: true, query: '?url', import: 'default' }),
   ...import.meta.glob('../assets/tiny-swords/free-pack/Units/Black Units/Lancer/Lancer_{Idle,Run,Right_Attack}.png', { eager: true, query: '?url', import: 'default' }),
@@ -26,6 +30,8 @@ function get(p: string): string { const u = files[p]; if (!u) throw new Error(`G
 export const free = (p: string) => get(`${F}${p}.png`);
 export const old = (p: string) => get(`${U}${p}.png`);
 export const enemy = (p: string) => get(`../assets/tiny-swords/enemy-pack/Enemy Pack/Enemies/${p}.png`);
+export const COLOR: Record<Kingdom, string> = { halvard: 'Blue', karmen: 'Red', solmira: 'Yellow', morvane: 'Purple' };
+export const castle = (k: Kingdom) => free(`Buildings/${COLOR[k]} Buildings/Castle`);
 export const icon = (n: number) => free(`UI Elements/UI Elements/Icons/Icon_${String(n).padStart(2, '0')}`);
 export const avatar = (n: number) => free(`UI Elements/UI Elements/Human Avatars/Avatars_${String(n).padStart(2, '0')}`);
 /** Kademe x tür; metinlerdeki T.foes ile aynı sırada. */

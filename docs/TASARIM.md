@@ -1,6 +1,6 @@
 # Brotherhood: Oyun Tasarımı
 
-Durum: ilk sürüm geliştiriliyor. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
+Durum: 1. ve 2. aşama (Dünya) oynanabilir. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
 
 ## 1. Özet
 
@@ -160,10 +160,38 @@ Tamamen pasif çalışır; oyuncunun iki kararı vardır: yükseltmek ve **baş�
 
 ## 9. Krallıklar ve itibar
 
-Her krallıkla -100 ile +100 arası ayrı itibar.
-- Yüksek itibar özel görev, eşya ve aday açar.
-- Birine karşı casusluk veya suikast, iş veren krallıkta itibar kazandırır. Fark edilirsen hedefte kaybettirir; yakalanırsan kayıp büyür.
-- Düşük itibar ödül avcısı ve baskın getirir.
+Her krallıkla -100 ile +100 arası ayrı itibar. Aşağıdaki sayılar **[Öneri]**; hepsi `src/core/data.ts` içinde.
+
+| Krallık | Tanışma | Rakip | İşleri | İş avantajı | Kervanı |
+|---|---|---|---|---|---|
+| Halvard | Baştan | Karmen | Koruma, av, keşif, casusluk | +%20 XP | Demir, deri, zırh |
+| Karmen | Taverna 2 | Halvard | Kuşatma, av, suikast, koruma | Eşya şansı x1,5 | Demir, canavar parçası, kılıç, mızrak |
+| Solmira | Taverna 2 | Morvane | Casusluk, elçilik, koruma | +%35 altın | Deri, demir, rün, yay, hançer |
+| Morvane | Taverna 3 | Solmira | Harabe, suikast, casusluk | +%50 malzeme | Rün, canavar parçası, tılsım |
+
+**İtibar nasıl değişir**
+- İşi veren: parlak +6, başarı +4, kısmi +1, başarısızlık -2, felaket -4. Kolay işte yarısı, gizli işte 1,5 katı, mühürlü görevde iki katı. 70 üstünde kazanç yarıya iner.
+- Rakip: açık işten kazanılanın %30'u kadar düşer; dostlukta %60'ı, ittifakta tamamı. Açık işler rakibi -60'ın altına itmez.
+- Hediye: günde bir, +4 (kırgın krallıkta +8), en fazla 39'a kadar. Gerisi iş ister.
+- Eksi itibar günde bir puan toparlanır.
+
+**Eşikler**
+- 40 (Dost): 72 saatte bir mühürlü görev (zorluk +2, 1,7 kat altın, garantili en az Nadir armağan) ve seçkin gönüllüler. O krallıktan gelen kardeş, memleketiyle ilgili işlerde +1 katar.
+- 70 (Müttefik): her gün bir gönüllü.
+- -30 (Düşman): iş ve kervan gelmez, yollarda ödül avcıları çıkar, kıyıya baskın düzenlenir.
+
+**Casusluk ve suikast** Zorlu kademeden itibaren gelir. Sonuçtan sonra gizlilik zarı atılır: d20 + ekibin en sinsi üyesi, 8 + 2 x kademe'ye karşı (kısmi sonuçta +4, başarısızlıkta +7).
+- Gizli kalırsa hedef hiçbir şey öğrenmez.
+- Fark edilirse casuslukta -8, suikastta -14.
+- Yakalanırsa (felaket ya da esir düşen kardeş) -16 ve -28.
+
+**Kuşatma** açık savaştır; hedefte her durumda -2 ile -6 arası düşer.
+
+**Baskın:** Düşmanlıktan 4 saat sonra, ardından en sık 60 saatte bir. 16 saat önceden haber verir. Karargahta savunulur, esir düşülmez. Savunulmazsa ya da kaybedilirse altının %20'si, malzemenin %15'i gider. Uzun arada en fazla bir baskın yağmalar.
+
+**Kervan:** 10 saat kalır, 4-9 saat sonra yenisi gelir. Malzeme ve eşya satar, sandıktaki eşyayı alır. Fiyat itibarla ve tavernacının Karizmasıyla düşer.
+
+Otomatik oyuncu denemelerinde (günde 6 giriş, 40 gün, 4 oyun) karargah 14-16. günde tamamlandı. Her oyunda farklı dostluklar oluştu, çoğunda en az bir krallıkla ilişkiler bozuldu.
 
 ## 10. Zaman ve nesiller
 
@@ -188,7 +216,7 @@ Yapımcı: Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Oyun istene
 ## 12. Yol haritası
 
 1. **İlk sürüm, çekirdek döngü (oynanabilir):** Serbest yerleşimli karargah, dolaşan kardeşler, taverna ve tavernacı, adaylar, eğitim, zarlı görevler, yaralanma, esaret, ölüm, 3 temel ekipman yuvası, tek krallık (Halvard), çevrimdışı ilerleme, kayıt.
-2. **Dünya:** Diğer üç krallık, itibar dengesi, casusluk ve suikast, kervanlar.
+2. **Dünya (oynanabilir):** Diğer üç krallık, itibar dengesi, casusluk ve suikast, kervanlar.
 3. **Nesiller:** Yaşlanma, emeklilik, çağ kapatma, miras, ana hikaye.
 4. **Derinlik:** 6 yuva, setler, reçeteler, büyüler, kişisel görevler, ses ve müzik, İngilizce.
 

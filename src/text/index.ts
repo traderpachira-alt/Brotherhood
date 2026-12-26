@@ -1,10 +1,15 @@
 import { tr } from './tr';
-import type { Item, Mod } from '../core/types';
+import { REP } from '../core/data';
+import type { Item, Mod, News, Offer } from '../core/types';
 /** Yeni dil eklemek için aynı biçimde bir dosya yazıp burada seçmek yeterli. */
 export const T = tr;
 export const fill = (t: string, name: string) => t.replaceAll('{ad}', name);
+/** Görevin [başlığı, açıklaması]. */
+export const missionText = (o: Offer) => (o.royal && o.giver ? T.royal[o.giver] : T.missions[o.type])[o.text] as [string, string];
+export const newsText = (n: News, esc = (s: string) => s) => fill(T.news[n.key], n.k ? T.kingdoms[n.k].name : esc(n.name ?? '')).replace('{n}', String(n.n ?? 0));
+export const repLevel = (r: number) => (r <= REP.hostile ? 0 : r < 0 && r <= -REP.known ? 1 : r < REP.known ? 2 : r < REP.friend ? 3 : r < REP.ally ? 4 : 5);
 export const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
-export const itemName = (i: Item) => T.items[i.slot === 'weapon' ? i.path! : i.slot][i.look] + (i.up ? ' +1' : '');
+export const itemName = (i: Item) => T.items[i.slot === 'weapon' ? i.path! : i.slot][i.look] + (i.up ? ' +1' : '') + (i.from ? ` (${T.kingdoms[i.from].name})` : '');
 export function modText(m: Mod): string {
   const pct = (n: number) => `%${Math.round(n * 100)}`.replace('%-', '−%');
   const what = m.type ? T.types[m.type] : m.tag ? T.tags[m.tag] : m.stat ? T.stats[m.stat] : '';
