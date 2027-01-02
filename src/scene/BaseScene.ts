@@ -357,7 +357,7 @@ export class BaseScene extends Phaser.Scene {
         this.walkers.set(k, w);
       } else if (this.blockedAt(w.sprite.x, w.sprite.y)) { const f = this.free(Math.floor(w.sprite.x / TILE), Math.floor(w.sprite.y / TILE)); w.sprite.setPosition(f.x * TILE + 32, f.y * TILE + 40); w.path = []; }
       if (w.bang) w.bang.setPosition(w.sprite.x, w.sprite.y - 84);
-      w.sprite.setTint(b.status === 'wounded' ? 0xe0a0a0 : 0xffffff);
+      w.sprite.setTint(b.status === 'wounded' ? 0xe0a0a0 : b.retired ? 0xc8c8d4 : 0xffffff);
       const goal = b.status === 'training' ? 'train' : b.status === 'keeper' ? 'post' : b.status === 'wounded' ? 'rest' : null;
       if (goal && w.goal !== goal) { w.goal = goal; w.wait = 0; w.path = []; } else if (!goal && ['train', 'post', 'rest'].includes(w.goal)) w.goal = 'wander';
     }
@@ -464,7 +464,7 @@ export class BaseScene extends Phaser.Scene {
       const back = [...this.walkers.values()].filter((w) => w.run !== undefined), pool = back.length ? back : [...this.walkers.values()];
       const guest = this.visitors.length && Math.random() < 0.35 ? pickOne(this.visitors) : null;
       if (guest) this.say(guest, pickOne(guest.kind === 'raid' ? T.raider : T.merchant));
-      else if (pool.length) { const w = pool[Math.floor(Math.random() * pool.length)]; this.say(w, pickOne(back.length ? T.greet : w.goal === 'mourn' ? T.mourn : T.chatter)); }
+      else if (pool.length) { const w = pool[Math.floor(Math.random() * pool.length)]; this.say(w, pickOne(back.length ? T.greet : w.goal === 'mourn' ? T.mourn : this.hooks.state().brothers.find((b) => b.id === w.id)?.retired && Math.random() < 0.7 ? T.elder : T.chatter)); }
     }
   }
   private arrive(w: Walker) {

@@ -1,5 +1,5 @@
-import { CAPTIVE_HOURS, DC_REWARD, DEPTH_REWARD, EVENTS, EXPOSED, HOUR, JOB_GOLD, KINGDOM, MIN, MISSION, RAID, REP, REP_GAIN, ROYAL, TIERS } from './data';
-import { bondLevel, bondOf, ctxAdv, ctxBonus, findBrother, flatBonus, hasReroll, level, makeItem, modsOf, rollRarity, saveBonus, score } from './brothers';
+import { CAPTIVE_HOURS, CHAPTERS, DC_REWARD, DEPTH_REWARD, ERA_DC_MAX, EVENTS, EXPOSED, HOUR, JOB_GOLD, KINGDOM, MIN, MISSION, RAID, REP, REP_GAIN, ROYAL, STORY, STORY_TIER, TIERS } from './data';
+import { bondLevel, bondOf, ctxAdv, ctxBonus, findBrother, flatBonus, hasReroll, level, makeItem, modsOf, perk, rollRarity, saveBonus, score } from './brothers';
 import { Rng } from './rng';
 import { MISSION_TEXT_COUNT } from '../text/names';
 import { KINGDOMS, MATS, MISSION_TYPES, type Brother, type EventLog, type Kingdom, type Loot, type MissionType, type Offer, type Outcome, type Rep, type Run, type SaveLog, type State } from './types';
@@ -14,6 +14,7 @@ function pickGiver(s: State, rng: Rng, tier: number): Kingdom | undefined {
   const bag = knownKingdoms(s).filter((k) => s.rep[k] > REP.hostile).flatMap((k) => Array<Kingdom>(3 + Math.max(0, Math.floor(s.rep[k] / 15))).fill(k));
   return bag.length && rng.chance(tier === 1 ? 0.3 : 0.6) ? rng.pick(bag) : undefined;
 }
+export const eraDc = (s: State) => Math.min(ERA_DC_MAX, s.era.n - 1);
 export function makeOffer(s: State, rng: Rng, tier: number, now: number, force: Partial<Offer> = {}): Offer {
   const giver = force.giver ?? (force.type ? undefined : pickGiver(s, rng, tier));
   const others = knownKingdoms(s).filter((k) => k !== giver);
@@ -25,7 +26,7 @@ export function makeOffer(s: State, rng: Rng, tier: number, now: number, force: 
   const T = TIERS[tier - 1];
   return {
     id: s.nextId++, type, tier, depth, text: rng.int(0, MISSION_TEXT_COUNT - 1),
-    dc: T.dc + depth - 2 + rng.int(-1, 1) + (force.royal ? ROYAL.dc : 0), events: T.events[depth - 1], minutes: Math.max(1, Math.round(T.min[depth - 1] * (0.9 + rng.next() * 0.2))),
+    dc: T.dc + depth - 2 + rng.int(-1, 1) + (force.royal ? ROYAL.dc : 0) + eraDc(s), events: T.events[depth - 1], minutes: Math.max(1, Math.round(T.min[depth - 1] * (0.9 + rng.next() * 0.2))),
     size: T.size, foe: rng.int(0, 2), expires: now + (12 + rng.int(0, 12)) * HOUR, ...(giver ? { giver } : {}), ...(target ? { target } : {}), ...force,
   };
 }
@@ -33,6 +34,15 @@ export function makeOffer(s: State, rng: Rng, tier: number, now: number, force: 
 export const raidOffer = (s: State, rng: Rng, by: Kingdom, now: number): Offer => {
   const tier = Math.max(1, Math.min(5, (level(s, 'taverna') || 1) - rng.int(0, 1)));
   return makeOffer(s, rng, tier, now, { type: 'savunma', depth: 1, target: by, minutes: [3, 6, 10, 15, 20][tier - 1], size: TIERS[tier - 1].size + 1, expires: now + RAID.warn });
+};
+/** Hikaye bölümü; beşinci çağdan sonrası son bölümü yineler. */
+export const chapterOf = (n: number) => Math.min(n, CHAPTERS.length) - 1;
+export const storyOffer = (s: State, rng: Rng, now: number): Offer => {
+  const c = CHAPTERS[chapterOf(s.era.n)], step = s.era.step, tier = (s.era.n === 1 ? STORY_TIER.first : STORY_TIER.later)[step];
+  const o = makeOffer(s, rng, tier, now, { type: c.types[step], ...(c.by ? { giver: c.by } : {}), story: step, depth: 2, text: step, expires: now + 1e12 });
+  // Ödül ilk zorluktan hesaplanır; her başarısız deneme yolu biraz daha öğretir.
+  o.dc -= Math.min(STORY.easeMax, STORY.ease * (s.era.fails ?? 0));
+  return o;
 };
 export const royalOffer = (s: State, rng: Rng, by: Kingdom, now: number): Offer => {
   const jobs = { halvard: 'av', karmen: 'kusatma', solmira: 'elci', morvane: 'harabe' } as const;
@@ -158,20 +168,20 @@ function rollLoot(s: State, rng: Rng, o: Offer, out: Outcome, team: Brother[], c
   const hard = 1 + DC_REWARD * (o.dc - T.dc);
   const greed = 1 + team.flatMap(modsOf).reduce((a, m) => a + (m.gold ?? 0), 0);
   const mats = { demir: 0, deri: 0, run: 0, parca: 0 };
-  const perk = o.giver ? KINGDOM[o.giver].perk : {};
-  const n = Math.round(T.mats * DEPTH_REWARD[o.depth - 1] * k * (1 + (perk.mats ?? 0)));
+  const bonus = o.giver ? KINGDOM[o.giver].perk : {};
+  const n = Math.round(T.mats * DEPTH_REWARD[o.depth - 1] * k * (1 + (bonus.mats ?? 0)));
   const bias = { av: 'parca', koruma: 'demir', kesif: 'deri', harabe: 'run', elci: 'deri', casusluk: 'run', suikast: 'deri', kusatma: 'demir', savunma: 'demir', kurtarma: 'demir' } as const;
   for (let i = 0; i < n; i++) mats[rng.chance(0.55) ? bias[o.type] : rng.pick(MATS)]++;
   const items = [];
   if (k >= 1 && o.royal && o.giver) {
     const it = makeItem(s, rng, Math.max(2, rollRarity(rng, o.tier, true)));
     items.push({ ...it, from: o.giver, mods: [{ ...KINGDOM[o.giver].gift }, ...it.mods.slice(1)] });
-  } else if (k > 0 && rng.chance(T.item * k * (1 + (perk.item ?? 0)))) items.push(makeItem(s, rng, rollRarity(rng, o.tier, out === 'parlak')));
+  } else if (k > 0 && rng.chance(T.item * k * (1 + (bonus.item ?? 0)))) items.push(makeItem(s, rng, rollRarity(rng, o.tier, out === 'parlak')));
   const legacy = level(s, 'mezarlik') ? Math.min(0.3, s.graves.reduce((a, g) => a + 0.02 * (g.rank + 1), 0)) : 0;
   return {
-    gold: Math.round(T.gold * DEPTH_REWARD[o.depth - 1] * k * greed * hard * (o.giver ? 1 + (perk.gold ?? 0) : 1) * (JOB_GOLD[o.type] ?? 1) * (o.royal ? ROYAL.gold : 1) * (0.9 + rng.next() * 0.2)),
+    gold: Math.round(T.gold * DEPTH_REWARD[o.depth - 1] * k * greed * hard * (o.giver ? 1 + (bonus.gold ?? 0) : 1) * (JOB_GOLD[o.type] ?? 1) * (o.royal ? ROYAL.gold : 1) * (o.story !== undefined ? STORY.gold : 1) * (1 + perk(s, 'kese')) * (0.9 + rng.next() * 0.2)),
     mats, items,
-    xp: Math.round(T.xp * DEPTH_REWARD[o.depth - 1] * Math.max(0.35, k) * hard * (1 + legacy) * (1 + (perk.xp ?? 0)) * (o.royal ? ROYAL.xp : 1)),
+    xp: Math.round(T.xp * DEPTH_REWARD[o.depth - 1] * Math.max(0.35, k) * hard * (1 + legacy) * (1 + (bonus.xp ?? 0)) * (o.royal ? ROYAL.xp : 1) * (o.story !== undefined ? STORY.xp : 1) * (1 + perk(s, 'yemin'))),
     rep: repEffect(s, o, out, cover),
   };
 }

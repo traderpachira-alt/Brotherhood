@@ -187,5 +187,11 @@ textarea { width: 100%; height: 140px; margin: 8px 0; padding: 8px; font: 16px v
   .sheet { left: auto; right: 14px; top: 84px; bottom: 90px; height: auto; width: 440px; }
   .hud { padding: 12px 14px; }
 }
-@media (max-width: 380px) { .res { gap: 6px; padding-inline: 7px; } body { font-size: 16px; } }
+@media (max-width: 430px) { .res { gap: 6px; padding-inline: 7px; } .hud { padding-inline: 6px; } .hud b { font-size: 20px; } }
+@media (max-width: 380px) { .res { gap: 4px; padding-inline: 5px; } .hud b { font-size: 18px; } body { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition: none !important; } }
+
+/* Çağ */
+.chap li { padding: 6px 0 6px 28px; } .chap li::before { top: 10px; } .chap .ok { text-decoration: none; color: var(--ink); } .chap .quote { margin: 2px 0 4px; font-weight: 500; } .chap .wait { opacity: .5; }
+.wrap { flex-wrap: wrap; } .mini { display: grid; justify-items: center; width: 58px; } .mini small { font-size: 13px; overflow: hidden; text-overflow: ellipsis; max-width: 58px; }
+.card.s-retired { opacity: .8; border-style: dashed; }

@@ -1,7 +1,7 @@
-import { CAPACITY, DAY, PATH_STATS, RANK_BONUS, RANK_XP, STAT_MAX, TALENTS, TRAITS, WEAPON_POWER, ARMOR_SAVE, MOD_POOL, STRONG_MODS } from './data';
+import { AGE, CAPACITY, DAY, PATH_STATS, PERK, RANK_BONUS, RANK_XP, STAT_MAX, TALENTS, TRAITS, WEAPON_POWER, ARMOR_SAVE, MOD_POOL, STRONG_MODS } from './data';
 import { Rng } from './rng';
 import { NAMES, ORIGIN_COUNT } from '../text/names';
-import { PATHS, STATS, type Brother, type Item, type MissionType, type Mod, type Path, type Slot, type Stat, type State, type Stats, type Tag } from './types';
+import { PATHS, STATS, type Brother, type Item, type MissionType, type Mod, type Path, type Perk, type Slot, type Stat, type State, type Stats, type Tag } from './types';
 
 export const bondKey = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 export const bondOf = (s: State, a: number, b: number) => s.bonds[bondKey(a, b)] ?? 0;
@@ -9,8 +9,18 @@ export const bondLevel = (n: number) => (n >= 10 ? 2 : n >= 3 ? 1 : 0);
 export const findBrother = (s: State, id: number) => s.brothers.find((b) => b.id === id);
 export const level = (s: State, type: string) => s.buildings.find((b) => b.type === type)?.level ?? 0;
 export const capacity = (s: State) => CAPACITY[Math.max(0, level(s, 'karargah') - 1)];
-/** Esirler yatak tutmaz. */
-export const headcount = (s: State) => s.brothers.filter((b) => b.status !== 'captive').length;
+/** Esirler ve emekliler yatak tutmaz. */
+export const headcount = (s: State) => s.brothers.filter((b) => b.status !== 'captive' && !b.retired).length;
+/** Göreve ya da eğitime gidebilecek olanlar. */
+export const isFree = (b: Brother) => b.status === 'idle' && !b.retired;
+/** Miras bonusunun toplam etkisi. */
+export const perk = (s: State, p: Perk) => (s.legacy.perks[p] ?? 0) * PERK[p].per;
+export const retireAge = (s: State) => AGE.retire + perk(s, 'omur');
+/** Eceliyle ölüm yaşı; kişiye göre sabit. */
+export const endAge = (s: State, b: Brother) => AGE.end + perk(s, 'omur') + ((b.id * 7) % AGE.spread);
+export const wornAt = (s: State, age: number) => AGE.wear.filter((a) => age >= a + perk(s, 'omur')).length;
+/** Yaşın etkisi: beden yorulur, akıl ve dil olgunlaşır. */
+export const ageMod = (b: Brother, stat: Stat) => (!b.worn ? 0 : stat === 'aki' || stat === 'kar' ? 1 : -b.worn);
 export const ageOf = (b: Brother, now: number) => Math.floor((now - b.born) / DAY);
 export const pathOf = (b: Brother): Path | undefined => b.gear.weapon?.path;
 
@@ -31,7 +41,7 @@ export function score(b: Brother, stat: Stat): number {
   const w = b.gear.weapon;
   const weapon = w?.path && PATH_STATS[w.path].includes(stat) ? weaponPower(w) : 0;
   const mods = modsOf(b).reduce((a, m) => a + (m.stat === stat ? (m.n ?? 0) : 0), 0);
-  return b.stats[stat] + weapon + RANK_BONUS[b.rank] + mods + moraleMod(b);
+  return b.stats[stat] + ageMod(b, stat) + weapon + RANK_BONUS[b.rank] + mods + moraleMod(b);
 }
 
 const matching = (b: Brother, ctx: { type?: MissionType; tag?: Tag }) =>
@@ -42,7 +52,7 @@ export const ctxAdv = (b: Brother, ctx: { type?: MissionType; tag?: Tag }) => Ma
 export const flatBonus = (b: Brother) => modsOf(b).reduce((a, m) => a + (m.n && !m.type && !m.tag && !m.stat ? m.n : 0), 0);
 export const hasReroll = (b: Brother) => modsOf(b).some((m) => m.reroll);
 export const saveBonus = (b: Brother) =>
-  b.stats.day + (b.gear.armor ? armorSave(b.gear.armor) : 0) + modsOf(b).reduce((a, m) => a + (m.save ?? 0), 0) + moraleMod(b);
+  b.stats.day + ageMod(b, 'day') + (b.gear.armor ? armorSave(b.gear.armor) : 0) + modsOf(b).reduce((a, m) => a + (m.save ?? 0), 0) + moraleMod(b);
 
 /** Yatkın olduğu yollar, en uygundan başlayarak. */
 export function bestPaths(b: Brother): Path[] {

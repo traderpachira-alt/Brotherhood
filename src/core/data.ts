@@ -1,4 +1,4 @@
-import type { BuildingType, Kingdom, Mat, Mats, MissionType, Mod, Path, Stat, Tag } from './types';
+import type { BuildingType, Kingdom, Mat, Mats, MissionType, Mod, Path, Perk, Stat, Tag } from './types';
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -184,3 +184,26 @@ export const RAID = { warn: 16 * HOUR, first: 4 * HOUR, every: 60 * HOUR, gold: 
 export const CARAVAN = { stay: 10 * HOUR, gapMin: 4, gapMax: 9 };
 export const ITEM_PRICE = [70, 190, 560, 1700, 5200];
 export const ITEM_SELL = [8, 28, 85, 260, 850];
+
+// ---- Nesiller
+/** 1 gün = 1 yaş. wear: bedensel statların birer puan düştüğü yaşlar; Uzun ömür mirası hepsini öteler. */
+export const AGE = { wear: [45, 49, 53], retire: 55, end: 66, spread: 13 };
+/** Miras: seviye başına etki. L. seviye L puan tutar. */
+export const PERK: Record<Perk, { per: number }> = {
+  sohret: { per: 0.05 }, yemin: { per: 0.05 }, kese: { per: 0.04 }, merhem: { per: 0.06 }, talim: { per: 0.06 }, ocak: { per: 20 }, omur: { per: 1 },
+};
+export const PERK_MAX = 5;
+/** Ana hikaye: bölüm başına üç görev. Dört çağ krallıkların bildiğini, beşincisi bizimkini açar; sonrası sonsuz. */
+export const CHAPTERS: { by?: Kingdom; types: [MissionType, MissionType, MissionType] }[] = [
+  { by: 'halvard', types: ['koruma', 'kesif', 'av'] }, { by: 'karmen', types: ['elci', 'koruma', 'kesif'] }, { by: 'solmira', types: ['elci', 'harabe', 'koruma'] },
+  { by: 'morvane', types: ['harabe', 'kesif', 'harabe'] }, { types: ['harabe', 'koruma', 'elci'] }, { types: ['av', 'koruma', 'harabe'] },
+];
+/** Adımın açılma şartı: karargah seviyesi, bir kardeşin rütbesi ve çağın günü. Gün şartı, binaları hazır gelen kuşakların da 2-3 hafta yaşamasını sağlar. */
+export const STORY_NEED = [{ hq: 2, rank: 1, day: 2 }, { hq: 4, rank: 2, day: 9 }, { hq: 5, rank: 3, day: 16 }];
+export const STORY_TIER = { first: [2, 3, 4], later: [3, 4, 5] };
+export const STORY = { gold: 1.5, xp: 1.3, retry: HOUR, ease: 2, easeMax: 10 };
+/** Dünya her çağda biraz sertleşir; zorluk artışı ödülü de artırır. */
+export const ERA_DC_MAX = 3;
+export const ERA_GOLD = 200;
+export const RELIC_MOD: Mod = { n: 1 };
+export const ENDING = { acik: { rep: -15, morale: 8, income: 0 }, sir: { rep: 15, morale: 0, income: 0.1 } };

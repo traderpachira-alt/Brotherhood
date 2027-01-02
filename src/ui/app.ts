@@ -2,11 +2,11 @@ import { avatar, castle, foe, icon } from '../assets';
 import * as D from '../core/data';
 import * as B from '../core/brothers';
 import * as G from '../core/game';
-import { isNative, isSecret, preview, repEffect, startRun, teamOf } from '../core/missions';
+import { chapterOf, eraDc, isNative, isSecret, preview, repEffect, startRun, teamOf } from '../core/missions';
 import { parseSave, save, wipe } from '../core/save';
-import { KINGDOMS, MATS, PATHS, SLOTS, STATS, type Brother, type BuildingType, type Item, type Kingdom, type Mat, type Offer, type Path, type Rep, type Run, type Slot, type Stat, type State } from '../core/types';
+import { KINGDOMS, MATS, PATHS, PERKS, SLOTS, STATS, type Brother, type BuildingType, type Item, type Kingdom, type Mat, type Offer, type Path, type Ending, type Perk, type Rep, type Run, type Slot, type Stat, type State } from '../core/types';
 import type { BaseScene } from '../scene/BaseScene';
-import { T, duration, fill, itemName, missionText, modText, newsText, repLevel, sign } from '../text';
+import { T, duration, fill, itemName, missionText, modText, newsText, num, repLevel, sign } from '../text';
 import { animate, die, diceRow } from './dice';
 
 const u = T.ui;
@@ -21,12 +21,14 @@ const king = (k: Kingdom) => `<span class="king k-${k}">${T.kingdoms[k].name}</s
 const repList = (r: Rep) => KINGDOMS.filter((k) => r[k]).map((k) => `<span class="rep">${king(k)} <b class="${r[k]! > 0 ? 'pro' : 'con'}">${sign(r[k]!)}</b></span>`).join('');
 
 type Tab = 'missions' | 'tavern' | 'brothers' | 'build' | 'bag';
-type View = { k: 'tab'; tab: Tab } | { k: 'brother'; id: number } | { k: 'building'; id: number } | { k: 'team'; offer: number } | { k: 'gear'; id: number; slot: Slot } | { k: 'keeper' } | { k: 'graves' } | { k: 'settings' } | { k: 'caravan' };
+type View = { k: 'tab'; tab: Tab } | { k: 'brother'; id: number } | { k: 'building'; id: number } | { k: 'team'; offer: number } | { k: 'gear'; id: number; slot: Slot } | { k: 'keeper' } | { k: 'graves' } | { k: 'settings' } | { k: 'caravan' } | { k: 'close' };
 
 export class App {
   private views: View[] = [];
   private team: number[] = [];
   private sub: Record<string, string> = { missions: 'jobs', caravan: 'buy', build: 'b', bag: 'items', craft: 'weapon', craftPath: 'kilic' };
+  private heir: number | null = null;
+  private relic: number | null = null;
   private modal = false;
   private toastTimer = 0;
   private lastSig = '';
@@ -59,7 +61,7 @@ export class App {
     G.tick(this.s, this.now());
     save(this.s);
     // Zamanla değişen şeylerin özeti: değiştiyse yeniden çiz, değilse yalnızca sayaçları güncelle.
-    const s = this.s, sig = [s.brothers.map((b) => b.id + b.status + b.rank).join(), s.runs.map((r) => r.id + '' + G.isBack(r, this.now())).join(), s.offers.map((o) => o.id).join(), s.candidateDay, s.caravan?.id, s.news[0]?.at].join('/');
+    const s = this.s, sig = [s.brothers.map((b) => b.id + b.status + b.rank + (b.worn ?? 0) + (b.retired ? 'e' : '')).join(), s.runs.map((r) => r.id + '' + G.isBack(r, this.now())).join(), s.offers.map((o) => o.id).join(), s.candidateDay, s.caravan?.id, s.news[0]?.at].join('/');
     if (sig !== this.lastSig) { this.lastSig = sig; this.render(); this.scene.syncWalkers(); this.greet(); return; }
     this.greet();
     this.hud();
@@ -130,6 +132,14 @@ export class App {
       case 'reset': this.confirm(u.resetSure, () => { wipe(); this.replace(G.newGame(this.real())); this.story(0); }); break;
       case 'skiphour': s.skip += D.HOUR; this.beat(); this.render(); break;
       case 'testgold': s.gold += 500; for (const m of MATS) s.mats[m] += 10; this.changed(); break;
+      case 'endera': { const e = [...s.brothers].filter((b) => b.status !== 'captive').sort((a, b) => b.rank - a.rank || b.done - a.done)[0]; this.heir = e?.id ?? null; this.relic = null; this.open({ k: 'close' }); break; }
+      case 'heir': this.heir = p[0] === '-' ? null : n; this.render(); break;
+      case 'relic': this.relic = p[0] === '-' ? null : n; this.render(); break;
+      case 'closego': this.confirm(u.closeSure, () => this.closeEra()); break;
+      case 'perk': this.done(G.buyPerk(s, p[0] as Perk)); break;
+      case 'ending': { const e = p[0] as Ending; if (this.done(G.chooseEnding(s, e))) this.show(`<h2 class="ribbon"><span>${T.endings[e][0]}</span></h2><p class="big center">${T.endings[e][1]}</p><p class="sub center">${T.endings[e][2]}</p><button class="btn wide" data-a="modalclose">${u.next}</button>`); break; }
+      case 'skipday': s.skip += D.DAY; this.beat(); this.render(); break;
+      case 'teststory': if (s.era.step > 2) { this.toast(T.fail.maxed); break; } s.offers = s.offers.filter((o) => o.story === undefined); s.runs = s.runs.filter((q) => { if (q.offer.story === undefined) return true; for (const b of teamOf(s, q)) { b.status = 'idle'; b.until = 0; } return false; }); s.era.step++; this.sub.missions = 'era'; this.views = [{ k: 'tab', tab: 'missions' }]; this.changed(); this.truth(s.era.step - 1); break;
       case 'caravan': this.open({ k: 'caravan' }); break;
       case 'buy': this.done(G.buyGood(s, n)); break;
       case 'sellitem': this.done(G.sellItem(s, n)); break;
@@ -141,6 +151,14 @@ export class App {
     }
   }
   private replace(n: State) { this.s = n; G.tick(n, this.now()); this.views = []; this.changed(true); }
+  private truth(step: number) { this.show(`<h4>${u.truth}</h4><p class="big center quote">${T.chapters[chapterOf(this.s.era.n)].steps[step][2]}</p>${this.endingButtons() || `<button class="btn wide" data-a="modalclose">${u.next}</button>`}`); }
+  private endingButtons = () => G.needsEnding(this.s) ? `<h4>${u.decide}</h4>${(['acik', 'sir'] as const).map((e) => `<button class="btn wide ${e === 'acik' ? '' : 'red'}" data-a="ending:${e}">${T.endings[e][0]}</button><p class="sub center">${T.endings[e][2]}</p>`).join('')}` : '';
+  private closeEra() {
+    if (!this.done(G.closeEra(this.s, this.heir, this.relic, this.now()), true)) return;
+    const c = T.chapters[chapterOf(this.s.era.n)], e = this.s.eras[0]; this.team = [];
+    this.sub.missions = 'era'; this.views = [{ k: 'tab', tab: 'missions' }]; this.render(true);
+    this.show(`<h2 class="ribbon"><span>${num(u.eraN, this.s.era.n)}</span></h2><div class="faces mid wrap">${e.roll.slice(0, 8).map((b) => portrait(b.face, undefined, 'gone')).join('')}</div><p class="big center"><b>${u.generation}.</b> ${u.generationText}</p><p class="center"><b>+${e.points}</b> ${u.points}${e.heir ? `<br>${u.heir}: <b>${esc(e.heir)}</b>` : ''}</p><h3 class="center">${c.name}</h3><p class="center">${c.intro}</p><button class="btn red wide" data-a="modalclose">${u.begin}</button>`);
+  }
   private cancelPlacing() { this.scene.stopPlacing(); this.scene.arranging = false; }
   private confirmPlacing() {
     const p = this.scene.spot; if (!p) return;
@@ -207,14 +225,15 @@ export class App {
       case 'graves': return this.vGraves();
       case 'settings': return this.vSettings();
       case 'caravan': return this.vCaravan();
+      case 'close': return this.vClose();
     }
   }
 
   // ---- Görevler
-  private title = (o: Offer) => missionText(o)[0];
+  private title = (o: Offer) => missionText(o, this.s.era.n)[0];
   private offerHead(o: Offer) {
     const c = o.captive ? B.findBrother(this.s, o.captive) : null;
-    return `<img class="foe ${o.target ? 'keep-s' : ''}" src="${o.target ? castle(o.target) : foe(o.tier, o.foe)}" alt=""><div class="grow"><h3>${this.title(o)}</h3><p class="sub"><span class="tier t${o.tier}">${T.tierNames[o.tier - 1]}</span> ${T.types[o.type]}, ${T.depthNames[o.depth - 1]}${o.giver ? ` ${king(o.giver)}` : ''}</p>${o.target ? `<p class="sub">${o.type === 'savunma' ? u.attacker : u.victim}: ${king(o.target)}</p>` : ''}${o.royal ? `<p class="sub"><b class="seal">${u.royalTag}</b></p>` : ''}${c ? `<p class="sub"><b>${esc(c.name)}</b> ${u.rescueBy} ${this.until(c.until)}</p>` : ''}</div>`;
+    return `<img class="foe ${o.target ? 'keep-s' : ''}" src="${o.target ? castle(o.target) : foe(o.tier, o.foe)}" alt=""><div class="grow"><h3>${this.title(o)}</h3><p class="sub"><span class="tier t${o.tier}">${T.tierNames[o.tier - 1]}</span> ${T.types[o.type]}, ${T.depthNames[o.depth - 1]}${o.giver ? ` ${king(o.giver)}` : ''}</p>${o.target ? `<p class="sub">${o.type === 'savunma' ? u.attacker : u.victim}: ${king(o.target)}</p>` : ''}${o.royal || o.story !== undefined ? `<p class="sub"><b class="seal">${o.royal ? u.royalTag : u.storyTag}</b></p>` : ''}${c ? `<p class="sub"><b>${esc(c.name)}</b> ${u.rescueBy} ${this.until(c.until)}</p>` : ''}</div>`;
   }
   private vMissions = (): [string, string] => {
     const s = this.s, now = this.now(), runs = [...s.runs].sort((a, b) => a.end - b.end);
@@ -222,15 +241,37 @@ export class App {
       const back = G.isBack(r, now), faces = teamOf(s, r).map((b) => portrait(b.face, B.pathOf(b), 'sm')).join('');
       return `<div class="card ${back ? 'hot' : ''}"><div class="line">${this.offerHead(r.offer)}</div><div class="line between"><div class="faces">${faces}</div>${back ? `<button class="btn red" data-a="run:${r.id}">${u.openLog}</button>` : `<span>${this.until(r.end)} ${u.left}</span>`}</div>${back ? '' : `<div class="bar"><i data-bar="${r.start},${r.end}" style="width:${Math.min(100, ((now - r.start) / (r.end - r.start)) * 100)}%"></i></div>`}</div>`;
     };
-    const offers = s.offers.map((o) => `<div class="card ${o.captive || o.type === 'savunma' ? 'hot' : o.royal ? 'royal' : ''}"><div class="line">${this.offerHead(o)}</div><p>${missionText(o)[1]}</p>${o.type === 'savunma' ? `<p class="con">${u.landIn}: ${this.until(o.expires)}. ${u.raidNote}</p>` : o.royal ? `<p class="sub">${u.royalNote} ${this.until(o.expires)} ${u.left}</p>` : ''}<div class="line between"><span class="facts">${u.dcLabel} <b>${o.dc}</b><br><b>${duration(o.minutes * D.MIN)}</b> <b>${o.size}</b> ${u.people} <b>${o.events}</b> ${u.events}</span><span class="line">${o.captive || o.type === 'savunma' ? '' : `<button class="link" data-a="skip:${o.id}">${u.dismissOffer}</button>`}<button class="btn" data-a="prepare:${o.id}">${u.prepare}</button></span></div></div>`).join('');
+    const offers = s.offers.map((o) => `<div class="card ${o.captive || o.type === 'savunma' ? 'hot' : o.royal || o.story !== undefined ? 'royal' : ''}"><div class="line">${this.offerHead(o)}</div><p>${missionText(o, s.era.n)[1]}</p>${o.type === 'savunma' ? `<p class="con">${u.landIn}: ${this.until(o.expires)}. ${u.raidNote}</p>` : o.story !== undefined ? `<p class="sub">${u.storyNote}</p>` : o.royal ? `<p class="sub">${u.royalNote} ${this.until(o.expires)} ${u.left}</p>` : ''}<div class="line between"><span class="facts">${u.dcLabel} <b>${o.dc}</b><br><b>${duration(o.minutes * D.MIN)}</b> <b>${o.size}</b> ${u.people} <b>${o.events}</b> ${u.events}</span><span class="line">${o.captive || o.type === 'savunma' || o.story !== undefined ? '' : `<button class="link" data-a="skip:${o.id}">${u.dismissOffer}</button>`}<button class="btn" data-a="prepare:${o.id}">${u.prepare}</button></span></div></div>`).join('');
     // Tamamlanan adımlar kayda geçer; hepsi bitince liste kaybolur.
     const did = [s.brothers.some((b) => b.gear.weapon), s.runs.length > 0 || s.brothers.some((b) => b.done), s.brothers.some((b) => b.done) || s.graves.length > 0, !!G.keeperOf(s), s.buildings.some((b) => ['kisla', 'okcu', 'manastir'].includes(b.type))];
     did.forEach((d, i) => { if (d) s.seen[`step${i}`] = true; });
     const steps = did.every((_, i) => s.seen[`step${i}`]) ? '' : `<div class="card"><h3>${u.firstSteps}</h3><ol class="steps">${T.steps.map((t, i) => `<li class="${s.seen[`step${i}`] ? 'ok' : ''}">${t}</li>`).join('')}</ol></div>`;
-    const on = this.sub.missions, seg = `<div class="seg"><button class="${on === 'jobs' ? 'on' : ''}" data-a="sub:missions:jobs">${u.jobs}</button><button class="${on === 'world' ? 'on' : ''}" data-a="sub:missions:world">${u.world}</button></div>`;
+    const on = this.sub.missions, seg = `<div class="seg"><button class="${on === 'jobs' ? 'on' : ''}" data-a="sub:missions:jobs">${u.jobs}</button><button class="${on === 'world' ? 'on' : ''}" data-a="sub:missions:world">${u.world}</button><button class="${on === 'era' ? 'on' : ''}" data-a="sub:missions:era">${u.era}</button></div>`;
+    if (on === 'era') return [num(u.eraN, s.era.n), seg + this.era()];
     if (on === 'world') return [u.world, seg + this.world()];
     return [u.missions, `${seg}${steps}${runs.length ? `<h4>${u.onRoad}</h4>${runs.map(row).join('')}` : ''}<h4>${u.rumors}</h4>${offers || `<p class="empty">${u.noOffers}</p>`}`];
   };
+  private era(): string {
+    const s = this.s, now = this.now(), c = T.chapters[chapterOf(s.era.n)], need = G.storyNeeds(s, now), g = G.legacyGain(s, now), block = G.eraBlock(s);
+    const steps = c.steps.map(([title, , truth], i) => {
+      if (i < s.era.step) return `<li class="ok"><b>${title}</b><p class="quote">${truth}</p></li>`;
+      if (i > s.era.step || !need) return `<li class="wait"><b>${u.locked}</b></li>`;
+      const state = s.runs.some((r) => r.offer.story !== undefined) ? u.storyRun : s.offers.some((o) => o.story !== undefined) ? u.storyOpen : `<span class="${need.hqOk ? 'pro' : 'con'}">${num(u.needHq, need.hq)}</span><br><span class="${need.rankOk ? 'pro' : 'con'}">${fill(u.needRank, T.ranks[need.rank])}</span><br><span class="${need.wait ? 'con' : 'pro'}">${num(u.needDay, need.day)}${need.wait ? ` (<span data-until="${s.era.start + (need.day - 1) * D.DAY}">${duration(need.wait)}</span>)` : ''}</span>`;
+      return `<li><b>${title}</b><p class="sub">${state}</p></li>`;
+    }).join('');
+    const perk = (p: Perk) => { const lv = s.legacy.perks[p] ?? 0, per = D.PERK[p].per, unit = (n: number) => per >= 1 ? `+${per * n}` : `${p === 'merhem' || p === 'talim' ? '−' : '+'}%${Math.round(per * n * 100)}`; return `<div class="card line"><div class="grow"><b>${T.perks[p][0]}</b> <small>${lv}/${D.PERK_MAX}</small><p class="sub">${lv ? `${unit(lv)}${lv < D.PERK_MAX ? ` › ${unit(lv + 1)}` : ''}` : unit(1)} ${T.perks[p][1]}</p></div>${lv < D.PERK_MAX ? `<button class="btn" data-a="perk:${p}" ${s.legacy.points < G.perkCost(s, p) ? 'disabled' : ''}>${G.perkCost(s, p)}</button>` : ''}</div>`; };
+    return `<p class="center">${num(u.eraDay, Math.floor((now - s.era.start) / D.DAY) + 1)}${eraDc(s) ? `, ${num(u.eraHard, eraDc(s))}` : ''}</p><div class="card royal"><h3>${c.name}</h3><p>${c.intro}</p><ol class="steps chap">${steps}</ol></div>${G.needsEnding(s) ? `<div class="card hot">${this.endingButtons()}</div>` : ''}${s.ending ? `<p class="center">${u.decided}: <b>${T.endings[s.ending][0]}</b></p>` : ''}
+      <div class="card"><h3>${u.closeTitle}</h3><p class="sub">${u.closeNote}</p><p>${u.legacyNow}: <b>${g.total}</b> ${u.points}</p><ul class="fine">${(['hikaye', 'kardes', 'dost', 'hazine', 'sure'] as const).map((k) => `<li>${T.gains[k]}: ${g[k]}</li>`).join('')}</ul>${block ? `<p class="con">${block === 'erastory' ? u.closeWait : T.fail[block]}</p>` : ''}<button class="btn red wide" data-a="endera" ${block ? 'disabled' : ''}>${u.closeGo}</button></div>
+      <h4>${u.legacyPerks}: ${s.legacy.points} ${u.points}</h4>${PERKS.map(perk).join('')}
+      ${s.eras.length ? `<h4>${u.chronicle}</h4>` : ''}${s.eras.map((e) => `<div class="card"><div class="line between"><b>${num(u.eraN, e.n)}: ${T.chapters[chapterOf(e.n)].name}</b><small>${Math.ceil((e.end - e.start) / D.DAY)} ${T.time.d}, ${e.fallen} ${u.fallen}</small></div><div class="faces wrap">${e.roll.map((b) => `<span class="mini">${portrait(b.face, undefined, 'gone sm')}<small>${esc(b.name)}</small></span>`).join('')}</div>${e.heir ? `<p class="sub">${u.heir}: <b>${esc(e.heir)}</b></p>` : ''}</div>`).join('')}`;
+  }
+  private vClose(): [string, string] {
+    const s = this.s; if (G.eraBlock(s)) return ['', ''];
+    const people = [...s.brothers].sort((a, b) => b.rank - a.rank || b.done - a.done), items = G.relicChoices(s).sort((a, b) => b.i.rarity - a.i.rarity || b.i.up - a.i.up).slice(0, 30);
+    return [u.closeTitle, `<p>${u.closeNote}</p><h4>${u.heir}</h4><p class="sub">${u.heirNote}</p>${people.map((b) => `<button class="card pick ${this.heir === b.id ? 'sel' : ''}" data-a="heir:${b.id}"><span class="line">${portrait(b.face, B.pathOf(b))}<span class="grow"><b>${esc(b.name)}</b> <small>${T.ranks[b.rank]}${b.retired ? `, ${u.retired}` : ''}</small>${this.traitTags(b)}</span></span>${this.statRow(b, true)}</button>`).join('')}<button class="card pick ${this.heir === null ? 'sel' : ''}" data-a="heir:-"><b>${u.noHeir}</b></button>
+      <h4>${u.relic}</h4><p class="sub">${u.relicNote}</p>${items.map(({ i, who }) => `<button class="card pick r${i.rarity} ${this.relic === i.id ? 'sel' : ''}" data-a="relic:${i.id}"><b>${itemName(i)}</b> <small>${T.rarity[i.rarity]}${who ? `, ${esc(who)}` : ''}</small><br><small>${this.itemFx(i)}</small></button>`).join('')}<button class="card pick ${this.relic === null ? 'sel' : ''}" data-a="relic:-"><b>${u.noRelic}</b></button>
+      <div class="foot"><button class="btn red wide" data-a="closego">${u.closeGo} (+${G.legacyGain(s, this.now()).total})</button></div>`];
+  }
   private world(): string {
     const s = this.s, now = this.now();
     return `<p class="sub center">${u.worldNote}</p>` + KINGDOMS.map((k) => {
@@ -257,7 +298,7 @@ export class App {
     const { main, second } = D.MISSION[o.type];
     this.team = this.team.filter((i) => B.findBrother(s, i)?.status === 'idle');
     const team = this.team.map((i) => B.findBrother(s, i)!), pv = preview(s, o, team), odds = team.length ? this.odds(o, team) : null;
-    const idle = s.brothers.filter((b) => b.status === 'idle').sort((a, b) => B.score(b, main) - B.score(a, main));
+    const idle = s.brothers.filter(B.isFree).sort((a, b) => B.score(b, main) - B.score(a, main));
     const rel = (b: Brother) => {
       const out: string[] = [], n = B.ctxBonus(b, { type: o.type }), adv = B.ctxAdv(b, { type: o.type });
       if (n) out.push(`<span class="${n > 0 ? 'pro' : 'con'}">${T.types[o.type]} ${sign(n)}</span>`);
@@ -273,7 +314,7 @@ export class App {
     const parts = team.length ? [[u.leader, pv.leadScore], [u.support, pv.support], [u.bond, pv.bond], [u.affinity, pv.affinity]].filter(([, n], i) => i === 0 || n).map(([l, n]) => `${l} ${sign(n as number)}`).join(', ') : u.pickTeam;
     const eff = ([[u.onSuccess, repEffect(s, o, 'basari')]] as [string, Rep][]).concat(isSecret(o.type) ? [[u.onExposed, repEffect(s, o, 'basari', 1)], [u.onCaught, repEffect(s, o, 'basari', 2)]] : []).filter(([, r]) => Object.keys(r).length);
     const repBox = eff.length ? `<div class="card repbox">${eff.map(([l, r]) => `<div class="line between"><small>${l}</small><span class="line">${repList(r)}</span></div>`).join('')}${isSecret(o.type) && odds ? `<div class="line between"><small>${u.stayHidden}</small><b>%${odds.hid}</b></div>` : ''}</div>` : '';
-    return [u.team, `<div class="line">${this.offerHead(o)}</div><p>${missionText(o)[1]}</p>
+    return [u.team, `<div class="line">${this.offerHead(o)}</div><p>${missionText(o, s.era.n)[1]}</p>
       <div class="sum"><div><small>${u.dcLabel}</small><b>${o.dc}</b></div><div><small>${u.total}</small><b>${team.length ? sign(pv.total) : '-'}</b></div><div><small>${u.chance}</small><b>${odds ? `%${odds.ok}` : '-'}</b></div><div><small>${u.team}</small><b>${team.length}/${o.size}</b></div></div>
       <p class="center">${team.length ? `${u.needRoll}: <b>${need(o.dc - pv.total)}</b>, <small>${u.plusRoad}</small>` : `<small>${u.teamTip}</small>`}</p><p class="sub center">${parts}${pv.departAdv ? `<br><b class="${pv.departAdv > 0 ? 'pro' : 'con'}">${pv.departAdv > 0 ? u.departAdv : u.departDis}</b>` : ''}</p>
       ${repBox}${list || `<p class="empty">${u.nobodyIdle}</p>`}<div class="foot"><button class="btn red wide" data-a="depart:${o.id}" ${team.length ? '' : 'disabled'}>${o.type === 'savunma' ? u.defend : u.rollDepart}</button></div>`];
@@ -330,8 +371,8 @@ export class App {
     const loot = [L.gold ? `<span class="gold">${ic(3)}<b>${L.gold}</b></span>` : '', ...MATS.filter((m) => L.mats[m]).map((m) => matChip(m, L.mats[m])), ...L.items.map((i) => `<span class="item r${i.rarity}">${itemName(i)}</span>`), repList(L.rep), `<span>XP ${L.xp}</span>`].join('');
     const captive = r.saves.some((x) => x.fate === 'esir');
     this.q('.after').innerHTML = `<div class="verdict v-${r.outcome}"><h3>${T.outcomes[r.outcome]}</h3><p>${T.outcomeText[r.outcome]}</p></div><ol class="log now">${people}</ol><div class="loot">${loot}</div>${r.cover && r.offer.target ? `<p class="center"><small>${u.stealth}${r.cover.die ? `: ${r.cover.die} ${sign(r.cover.bonus)} = ${r.cover.die + r.cover.bonus} / ${r.cover.dc}` : ''}</small><br><b class="${r.cover.level ? 'con' : 'pro'}">${fill(T.covers[r.cover.level], T.kingdoms[r.offer.target].name)}</b></p>` : ''}${c.lost ? `<p class="center con">${u.plundered}: ${c.lost.gold} ${T.gold.toLowerCase()} ${MATS.filter((m) => c.lost!.mats[m]).map((m) => matChip(m, `−${c.lost!.mats[m]}`)).join(' ')}</p>` : ''}
-      ${c.ranked.map((n) => `<p class="center"><b>${esc(n)}</b> ${u.rankUp}</p>`).join('')}${c.freed ? `<p class="center"><b>${esc(c.freed)}</b> ${u.freed}</p>` : ''}${captive ? `<p class="center con">${u.rescueNote}</p>` : ''}${c.lostGear ? `<p class="center con">${u.lostGear}</p>` : c.gearBack ? `<p class="center sub">${u.gearBack}</p>` : ''}
-      <button class="btn wide" data-a="modalclose">${u.welcome}</button>`;
+      ${c.story !== undefined ? `<h4>${u.truth}</h4><p class="big quote">${T.chapters[chapterOf(this.s.era.n)].steps[c.story][2]}</p>${this.endingButtons()}` : ''}${c.ranked.map((n) => `<p class="center"><b>${esc(n)}</b> ${u.rankUp}</p>`).join('')}${c.freed ? `<p class="center"><b>${esc(c.freed)}</b> ${u.freed}</p>` : ''}${captive ? `<p class="center con">${u.rescueNote}</p>` : ''}${c.lostGear ? `<p class="center con">${u.lostGear}</p>` : c.gearBack ? `<p class="center sub">${u.gearBack}</p>` : ''}
+      ${G.needsEnding(this.s) ? '' : `<button class="btn wide" data-a="modalclose">${u.welcome}</button>`}`;
     this.q('.verdict').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -363,22 +404,22 @@ export class App {
   };
 
   // ---- Kardeşler
-  private statusText = (b: Brother) => `${T.status[b.status]}${b.training ? `: ${T.stats[b.training.stat]}` : ''}${b.until && b.status !== 'idle' ? ` ${this.until(b.until)}` : ''}`;
-  private vBrothers = (): [string, string] => [`${u.brothers} ${B.headcount(this.s)}/${B.capacity(this.s)}`, this.s.brothers.map((b) => `<button class="card pick s-${b.status}" data-a="brother:${b.id}"><span class="line">${portrait(b.face, B.pathOf(b))}<span class="grow"><b>${esc(b.name)}</b> <small>${T.ranks[b.rank]}${b.picks ? ` <em class="dot">${u.new}</em>` : ''}</small><br><small>${this.statusText(b)}</small></span></span>${this.statRow(b)}</button>`).join('') + `<button class="link" data-a="graves">${u.graves} (${this.s.graves.length})</button>`];
+  private statusText = (b: Brother) => `${b.retired && b.status === 'idle' ? u.retired : T.status[b.status]}${b.training ? `: ${T.stats[b.training.stat]}` : ''}${b.until && b.status !== 'idle' ? ` ${this.until(b.until)}` : ''}`;
+  private vBrothers = (): [string, string] => [`${u.brothers} ${B.headcount(this.s)}/${B.capacity(this.s)}`, [...this.s.brothers].sort((a, b) => Number(!!a.retired) - Number(!!b.retired)).map((b) => `<button class="card pick ${b.retired ? 's-retired' : ''} s-${b.status}" data-a="brother:${b.id}"><span class="line">${portrait(b.face, B.pathOf(b))}<span class="grow"><b>${esc(b.name)}</b> <small>${T.ranks[b.rank]}${b.picks ? ` <em class="dot">${u.new}</em>` : ''}</small><br><small>${this.statusText(b)}</small></span></span>${this.statRow(b)}</button>`).join('') + `<button class="link" data-a="graves">${u.graves} (${this.s.graves.length})</button>`];
   private vBrother(id: number): [string, string] {
     const s = this.s, b = B.findBrother(s, id); if (!b) return ['', ''];
-    const p = B.pathOf(b), next = D.RANK_XP[b.rank + 1], prev = D.RANK_XP[b.rank], opts = B.talentOptions(b), can = !['mission', 'captive'].includes(b.status);
+    const p = B.pathOf(b), next = D.RANK_XP[b.rank + 1], prev = D.RANK_XP[b.rank], opts = B.talentOptions(b), can = !['mission', 'captive'].includes(b.status) && !b.retired, age = B.ageOf(b, this.now()), retire = B.retireAge(s);
     const stat = (k: Stat) => {
       const t = G.trainerOf(k), to = b.stats[k] + 1, c = D.TRAIN[to], cap = G.trainCap(s, k), built = B.level(s, t);
-      const btn = to > D.STAT_MAX ? '' : !built ? `<small>${T.buildings[t][0]} ${u.needs}</small>` : to > cap ? `<small>${T.buildings[t][0]} ${to - 1} ${u.needs}</small>` : `<button class="btn sm" data-a="train:${b.id}:${k}" ${b.status === 'idle' ? '' : 'disabled'}>${ic(3)}${c.gold} <small>${duration(c.min * D.MIN)}</small></button>`;
+      const btn = to > D.STAT_MAX ? '' : !built ? `<small>${T.buildings[t][0]} ${u.needs}</small>` : to > cap ? `<small>${T.buildings[t][0]} ${to - 1} ${u.needs}</small>` : `<button class="btn sm" data-a="train:${b.id}:${k}" ${B.isFree(b) ? '' : 'disabled'}>${ic(3)}${c.gold} <small>${duration(G.trainTime(s, c.min))}</small></button>`;
       return `<div class="line stat"><span class="grow">${T.stats[k]}</span><b class="base">${sign(b.stats[k])}</b><small class="eff">${B.score(b, k) !== b.stats[k] ? `(${sign(B.score(b, k))})` : ''}</small><span class="act">${btn}</span></div>`;
     };
     const bonds = s.brothers.filter((o) => o !== b && B.bondOf(s, o.id, b.id)).sort((x, y) => B.bondOf(s, y.id, b.id) - B.bondOf(s, x.id, b.id)).slice(0, 5).map((o) => { const n = B.bondOf(s, o.id, b.id), l = B.bondLevel(n); return `<span class="${l ? 'pro' : ''}">${esc(o.name)}: ${l === 2 ? u.blood : l === 1 ? u.comrade : `${n}/3`}</span>`; }).join('');
-    return [b.name, `<div class="line">${portrait(b.face, p, 'lg')}<div class="grow"><b>${T.ranks[b.rank]}</b>, ${T.roles[p ?? 'none']}<br><small>${B.ageOf(b, this.now())} ${u.age}, ${b.done} ${u.doneCount}</small><br><small>${this.statusText(b)}</small></div></div>
-      <p class="sub">${T.origins[b.origin]}${b.home ? ` ${u.homeland}: ${king(b.home)}` : ''}</p><small>XP ${b.xp}${next ? ` / ${next}` : ''}</small><div class="bar"><i style="width:${next ? ((b.xp - prev) / (next - prev)) * 100 : 100}%"></i></div><small>${u.morale} ${Math.round(b.morale)}</small><div class="bar mor"><i style="width:${b.morale}%"></i></div>
+    return [b.name, `<div class="line">${portrait(b.face, p, 'lg')}<div class="grow"><b>${T.ranks[b.rank]}</b>, ${T.roles[p ?? 'none']}<br><small>${age} ${u.age}, ${b.done} ${u.doneCount}</small><br><small>${this.statusText(b)}</small></div></div>
+      <p class="sub">${T.origins[b.origin]}${b.home ? ` ${u.homeland}: ${king(b.home)}` : ''}${b.heirOf ? ` <b>${fill(u.heirOf, esc(b.heirOf))}</b>` : ''}</p>${b.retired ? `<p class="sub">${u.retiredNote}</p>` : retire - age <= 15 ? `<p class="sub">${u.retireIn} ${retire - age} ${u.years}</p>` : ''}${b.worn ? `<p class="tags"><span class="con">${u.worn} −${b.worn}</span><span class="pro">${u.wiser} +1</span></p>` : ''}<small>XP ${b.xp}${next ? ` / ${next}` : ''}</small><div class="bar"><i style="width:${next ? ((b.xp - prev) / (next - prev)) * 100 : 100}%"></i></div><small>${u.morale} ${Math.round(b.morale)}</small><div class="bar mor"><i style="width:${b.morale}%"></i></div>
       ${b.picks ? `<h4>${u.pickTalent}</h4>${opts.map((t) => `<button class="card pick" data-a="talent:${b.id}:${t}"><b>${T.talents[t]}</b><br><small>${D.TALENTS[t].mods.map(modText).join(', ')}</small></button>`).join('')}` : ''}
-      <h4>${u.gear}</h4><div class="slots">${SLOTS.map((k) => { const i = b.gear[k]; return `<button class="slot ${i ? `r${i.rarity}` : ''}" data-a="gear:${b.id}:${k}" ${can ? '' : 'disabled'}><small>${T.slots[k]}</small><b>${i ? itemName(i) : u.empty}</b><small>${i ? this.itemFx(i) : ''}</small></button>`; }).join('')}</div>
-      <h4>${u.training}</h4>${STATS.map(stat).join('')}
+      ${b.retired ? '' : `<h4>${u.gear}</h4><div class="slots">${SLOTS.map((k) => { const i = b.gear[k]; return `<button class="slot ${i ? `r${i.rarity}` : ''}" data-a="gear:${b.id}:${k}" ${can ? '' : 'disabled'}><small>${T.slots[k]}</small><b>${i ? itemName(i) : u.empty}</b><small>${i ? this.itemFx(i) : ''}</small></button>`; }).join('')}</div>
+      <h4>${u.training}</h4>${STATS.map(stat).join('')}`}
       <h4>${u.traits}</h4><ul class="fine">${b.traits.map((t) => `<li><b class="${D.TRAITS[t].good ? 'pro' : 'con'}">${T.traits[t][0]}</b> ${T.traits[t][1]}</li>`).join('')}${b.talents.map((t) => `<li><b>${T.talents[t]}</b> ${D.TALENTS[t].mods.map(modText).join(', ')}</li>`).join('')}</ul>
       ${bonds ? `<h4>${u.bonds}</h4><div class="tags">${bonds}</div>` : ''}${['idle', 'keeper'].includes(b.status) ? `<button class="link danger" data-a="dismiss:${b.id}">${u.dismiss}</button>` : ''}`];
   }
@@ -391,7 +432,7 @@ export class App {
   }
   private vGraves = (): [string, string] => {
     const s = this.s, bonus = Math.min(30, s.graves.reduce((a, g) => a + 2 * (g.rank + 1), 0));
-    return [u.graves, `${B.level(s, 'mezarlik') ? `<p class="center">${u.legacy}: <b>XP +%${bonus}</b></p>` : `<p class="sub center">${T.buildings.mezarlik[1]}</p>`}${s.graves.map((g) => `<div class="card line">${portrait(g.face, undefined, 'gone')}<div class="grow"><b>${esc(g.name)}</b> <small>${T.ranks[g.rank]}, ${g.age} ${u.age}, ${g.done} ${u.doneCount}</small><p class="sub">${T.origins[g.origin]}<br>${g.cause === 'oldu' ? `${T.types[g.mission as Offer['type']] ?? ''} ${u.died}` : u.lostTo}, ${new Date(g.at).toLocaleDateString('tr-TR')}</p></div></div>`).join('') || `<p class="empty">${u.noGraves}</p>`}`];
+    return [u.graves, `${B.level(s, 'mezarlik') ? `<p class="center">${u.legacy}: <b>XP +%${bonus}</b></p>` : `<p class="sub center">${T.buildings.mezarlik[1]}</p>`}${s.graves.map((g) => `<div class="card line">${portrait(g.face, undefined, 'gone')}<div class="grow"><b>${esc(g.name)}</b> <small>${T.ranks[g.rank]}, ${g.age} ${u.age}, ${g.done} ${u.doneCount}</small><p class="sub">${T.origins[g.origin]}<br>${g.cause === 'oldu' ? `${T.types[g.mission as Offer['type']] ?? ''} ${u.died}` : g.cause === 'ecel' ? u.natural : u.lostTo}, ${new Date(g.at).toLocaleDateString('tr-TR')}</p></div></div>`).join('') || `<p class="empty">${u.noGraves}</p>`}`];
   };
 
   // ---- İnşa
@@ -414,7 +455,7 @@ export class App {
     if (def.train) {
       const busy = s.brothers.filter((x) => x.training?.building === b.type);
       extra += `<h4>${u.training}: ${def.train.map((t) => T.stats[t]).join(', ')}</h4><p class="sub">${b.level - busy.length} ${u.slotsFree}, ${u.target} ${sign(Math.min(D.STAT_MAX, b.level + 1))}</p>${busy.map((x) => `<div class="card line">${portrait(x.face, B.pathOf(x), 'sm')}<span class="grow">${esc(x.name)}</span>${this.statusText(x)}</div>`).join('')}`;
-      extra += s.brothers.filter((x) => x.status === 'idle').map((x) => { const ok = def.train!.filter((k) => x.stats[k] + 1 <= G.trainCap(s, k)); return ok.length ? `<div class="card line">${portrait(x.face, B.pathOf(x), 'sm')}<b class="grow">${esc(x.name)}</b>${ok.map((k) => `<button class="btn sm" data-a="train:${x.id}:${k}">${T.statShort[k]} ${sign(x.stats[k] + 1)}<small>${ic(3)}${D.TRAIN[x.stats[k] + 1].gold}, ${duration(D.TRAIN[x.stats[k] + 1].min * D.MIN)}</small></button>`).join('')}</div>` : ''; }).join('');
+      extra += s.brothers.filter(B.isFree).map((x) => { const ok = def.train!.filter((k) => x.stats[k] + 1 <= G.trainCap(s, k)); return ok.length ? `<div class="card line">${portrait(x.face, B.pathOf(x), 'sm')}<b class="grow">${esc(x.name)}</b>${ok.map((k) => `<button class="btn sm" data-a="train:${x.id}:${k}">${T.statShort[k]} ${sign(x.stats[k] + 1)}<small>${ic(3)}${D.TRAIN[x.stats[k] + 1].gold}, ${duration(G.trainTime(s, D.TRAIN[x.stats[k] + 1].min))}</small></button>`).join('')}</div>` : ''; }).join('');
     }
     if (b.type === 'demirci') extra += this.smith();
     return [`${T.buildings[b.type][0]} ${b.level}`, `<p>${T.buildings[b.type][1]}</p>${this.upgradeCard(id)}${extra}`];
@@ -427,7 +468,7 @@ export class App {
   }
   private vBag = (): [string, string] => [u.bag, `<div class="loot">${MATS.map((m) => `<span>${matChip(m, this.s.mats[m])} <small>${T.mats[m]}</small></span>`).join('')}</div>${[...this.s.items].sort((a, b) => b.rarity - a.rarity).map((i) => `<div class="card line r${i.rarity}"><div class="grow"><b>${itemName(i)}</b> <small>${T.rarity[i.rarity]}, ${T.slots[i.slot]}</small><br><small>${this.itemFx(i)}</small></div><button class="btn sm red" data-a="scrap:${i.id}">${u.scrap}<small>${Object.entries(G.scrapValue(i)).map(([m, n]) => matChip(m as Mat, `+${n}`)).join('')}</small></button></div>`).join('') || `<p class="empty">${u.emptyBag}</p>`}`];
   private vSettings = (): [string, string] => [u.settings, `<h4>${u.news}</h4><ul class="fine">${this.s.news.slice(0, 8).map((n) => `<li>${newsText(n, esc)} <small>${duration(this.now() - n.at)}</small></li>`).join('') || `<li>${u.none}</li>`}</ul>
-    <button class="btn wide" data-a="export">${u.export}</button><button class="btn wide" data-a="import">${u.import}</button><button class="btn wide" data-a="skiphour">${u.testSkip}</button><button class="btn wide" data-a="testgold">${u.testGold}</button><button class="btn wide" data-a="testworld">${u.testWorld}</button><button class="btn wide" data-a="testcaravan">${u.testCaravan}</button><button class="btn wide" data-a="testraid">${u.testRaid}</button><button class="btn red wide" data-a="reset">${u.reset}</button>`];
+    <button class="btn wide" data-a="export">${u.export}</button><button class="btn wide" data-a="import">${u.import}</button><button class="btn wide" data-a="skiphour">${u.testSkip}</button><button class="btn wide" data-a="skipday">${u.testDay}</button><button class="btn wide" data-a="testgold">${u.testGold}</button><button class="btn wide" data-a="teststory">${u.testStory}</button><button class="btn wide" data-a="testworld">${u.testWorld}</button><button class="btn wide" data-a="testcaravan">${u.testCaravan}</button><button class="btn wide" data-a="testraid">${u.testRaid}</button><button class="btn red wide" data-a="reset">${u.reset}</button>`];
 
   // ---- Pencereler
   private onYes: (() => void) | null = null;

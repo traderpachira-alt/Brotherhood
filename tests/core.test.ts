@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, KINGDOM, DAY, DECOS, EVENTS, HOUR, MISSION, TIERS } from '../src/core/data';
+import { CHAPTERS, STORY_NEED, BUILDINGS, KINGDOM, DAY, DECOS, EVENTS, HOUR, MISSION, TIERS } from '../src/core/data';
 import * as G from '../src/core/game';
-import { capacity, makeBrother, saveBonus, score } from '../src/core/brothers';
+import { ageOf, capacity, endAge, headcount, isFree, makeBrother, perk, saveBonus, score } from '../src/core/brothers';
 import { hostiles, makeOffer, preview, repEffect, startRun } from '../src/core/missions';
 import { Rng } from '../src/core/rng';
 import { parseSave } from '../src/core/save';
 import { tr } from '../src/text/tr';
 import { MAP_H, MAP_W, PLAZA, RAMPS, SCENERY, TERRAIN, V1_OFFSET, canStep, height, isLand, isWalkable } from '../src/core/map';
-import { KINGDOMS, MISSION_TYPES, type Kingdom } from '../src/core/types';
+import { KINGDOMS, MISSION_TYPES, PERKS, type Kingdom } from '../src/core/types';
 import type { Brother, State } from '../src/core/types';
 
-const T0 = new Date(2026, 0, 5, 12).getTime();
-const game = (seed = 7) => G.newGame(T0, seed);
+import { T0, game, visit } from './helpers';
+
 const send = (s: State, ids = [s.brothers[0].id], now = T0) => { const r = G.sendTeam(s, s.offers[0].id, ids, now); if (typeof r === 'string') throw new Error(r); return r; };
 
 describe('zar', () => {
@@ -174,28 +174,13 @@ describe('karargah', () => {
 it('otomatik oyuncu: 40 gün oynanabilir ve ilerler', () => {
   const lines: string[] = [];
   for (const seed of [1, 2, 3, 4]) {
-    const s = game(seed); let now = T0, deaths = 0; const reach: Record<number, number> = {}; const trail: string[] = [];
+    const s = game(seed); let now = T0; const reach: Record<number, number> = {}; const trail: string[] = [];
     for (let step = 0; step < 40 * 6; step++) { // günde 6 giriş, her girişte 25 dk
       for (let k = 0; k < 5; k++) {
         G.tick(s, now);
-        for (const r of [...s.runs]) if (G.isBack(r, now)) { const g = s.graves.length; G.claimRun(s, r.id, now); deaths += s.graves.length - g; }
-        const hq = s.buildings.find((b) => b.type === 'karargah')!;
-        if (!G.keeperOf(s) && s.brothers.length > 3) { const b = s.brothers.find((x) => x.status === 'idle'); if (b) G.setKeeper(s, b.id); }
-        for (const c of [...s.candidates].sort((a, b) => b.grade - a.grade)) if (s.gold > G.candidateCost(s, c)) G.recruit(s, c.id, now);
-        for (const type of ['kisla', 'okcu', 'demirci', 'manastir', 'mezarlik'] as const) { const sp = [[18, 10], [10, 15], [16, 14], [19, 17], [11, 19], [6, 11]]; for (const [x, y] of sp) if (typeof G.build(s, type, x, y) === 'object') break; }
-        for (const b of [hq, ...s.buildings]) G.upgradeBuilding(s, b.id);
-        for (const b of s.brothers) {
-          while (b.picks) { G.pickTalent(s, b.id, 'kidem') === null || b.picks--; }
-          for (const slot of ['weapon', 'armor', 'charm'] as const) { const best = s.items.filter((i) => i.slot === slot).sort((x, y) => y.rarity - x.rarity)[0]; if (best && (b.gear[slot]?.rarity ?? -1) < best.rarity) G.equip(s, b.id, best.id); }
-        }
-        for (const o of [...s.offers].sort((a, b) => b.tier - a.tier)) {
-          const pool = s.brothers.filter((b) => b.status === 'idle').sort((a, b) => score(b, MISSION[o.type].main) - score(a, MISSION[o.type].main)).slice(0, o.size);
-          if (pool.length && preview(s, o, pool).total >= o.dc - 8) G.sendTeam(s, o.id, pool.map((b) => b.id), now);
-        }
-        if (s.caravan) for (const g of [...s.caravan.goods]) if (s.gold > 3 * G.priceOf(s, g)) G.buyGood(s, g.id);
-        for (const k of KINGDOMS) if (s.gold > 10 * G.giftCost(s)) G.gift(s, k, now);
-        if (s.gold > 100) for (const b of s.brothers.filter((x) => x.status === 'idle')) for (const st of ['guc', 'cev', 'day', 'aki'] as const) if (G.train(s, b.id, st, now) === null) break;
+        visit(s, now);
         if (step % 6 === 0 && k === 0 && [60, 120, 180, 234].includes(step)) trail.push(KINGDOMS.map((q) => s.rep[q]).join('/'));
+        const hq = s.buildings.find((b) => b.type === 'karargah')!;
         reach[hq.level] ??= (now - T0) / DAY;
         now += 5 * 60_000;
       }
@@ -231,7 +216,7 @@ describe('harita', () => {
     OLD.forEach((r, y) => [...r].forEach((c, x) => { if (c === '#') { const a = x + V1_OFFSET.x, b = y + V1_OFFSET.y; expect(isLand(a, b) && height(a, b) === 0, `${x},${y} -> ${a},${b}`).toBe(true); } }));
     const v1 = { ...game(), v: 1, buildings: [{ id: 1, type: 'karargah', level: 2, x: 7, y: 5 }, { id: 2, type: 'taverna', level: 1, x: 3, y: 10 }], decos: [{ id: 3, type: 'cam1', x: 4, y: 1 }] };
     const s = parseSave(JSON.stringify(v1))!;
-    expect(s.v).toBe(3); expect(s.buildings[0]).toMatchObject({ x: 13, y: 12, level: 2 });
+    expect(s.v).toBe(4); expect(s.buildings[0]).toMatchObject({ x: 13, y: 12, level: 2 });
     for (const b of s.buildings) expect(G.canPlace(s, 'b', b.type, b.x, b.y, b.id)).toBe(true);
     expect(parseSave(JSON.stringify(s))).toEqual(s);
   });
@@ -339,4 +324,61 @@ describe('dünya', () => {
     G.tick(n, run.end); expect(typeof G.claimRun(n, run.id, run.end)).toBe('object'); expect(n.rep.halvard).toBe(27);
     expect(parseSave(JSON.stringify(n))).toEqual(JSON.parse(JSON.stringify(n)));
   });
+});
+
+describe('nesiller', () => {
+  const old = (s: State, i: number, years: number, now = T0) => { s.brothers[i].born = now - years * DAY; return s.brothers[i]; };
+  const ready = (seed = 2) => { const s = game(seed); s.era.step = 3; return s; };
+  it('metinler tam: her bölümde üç adım', () => {
+    expect(tr.chapters).toHaveLength(CHAPTERS.length);
+    for (const c of tr.chapters) { expect(c.steps).toHaveLength(3); for (const x of c.steps) { expect(x).toHaveLength(3); for (const q of x) expect(q.length).toBeGreaterThan(2); } }
+    for (const k of PERKS) expect(tr.perks[k]).toHaveLength(2);
+  });
+  it('yaş bedeni yorar, aklı olgunlaştırır; 55te emekli olunur', () => {
+    const s = game(), b = old(s, 0, 44.5); G.equip(s, b.id, s.items[0].id); const guc = score(b, 'guc'), aki = score(b, 'aki'), save = saveBonus(b);
+    G.tick(s, T0 + DAY); expect(b.worn).toBe(1); expect([score(b, 'guc'), score(b, 'aki'), saveBonus(b)]).toEqual([guc - 1, aki + 1, save - 1]); expect(b.retired).toBeUndefined();
+    G.tick(s, T0 + 9 * DAY); expect(b.worn).toBe(3); const beds = headcount(s), items = s.items.length;
+    G.tick(s, T0 + 11 * DAY); expect(b.retired).toBe(true); expect(headcount(s)).toBe(beds - 1); expect(s.items).toHaveLength(items + 1); expect(b.gear).toEqual({});
+    expect(G.sendTeam(s, s.offers[0].id, [b.id], s.last)).toBe('team'); expect(G.train(s, b.id, 'kar', s.last)).toBe('busy'); expect(G.equip(s, b.id, s.items[0].id)).toBe('busy'); expect(G.setKeeper(s, b.id)).toBeNull();
+    G.tick(s, T0 + 45 * DAY); expect(s.brothers).not.toContain(b); expect(s.graves.find((g) => g.name === b.name)).toMatchObject({ cause: 'ecel', age: endAge(s, b) });
+  });
+  it('uzun arada zaman hep akar ama oyun kilitlenmez', () => {
+    const s = game(6); s.gold = 0; G.tick(s, T0 + 60 * DAY); expect(s.brothers.every((b) => b.retired)).toBe(true);
+    expect(G.recruit(s, s.candidates[0].id, s.last)).toBeNull(); expect(s.brothers.some(isFree)).toBe(true); expect(s.offers.length).toBeGreaterThan(0);
+  });
+  it('görevdeki kardeş yolda emekli olmaz, dönünce olur', () => { const s = game(), b = old(s, 0, 54.9), r = send(s, [b.id]); G.tick(s, T0 + DAY); expect(b.retired).toBeUndefined(); r.outcome = 'basari'; r.saves = []; G.claimRun(s, r.id, s.last); G.tick(s, s.last + 1000); expect(b.retired).toBe(true); });
+  it('hikaye görevi şart tamamlanınca gelir, başarısızlıkta yeniden açılır, başarıda ilerler', () => {
+    const s = game(3); G.tick(s, T0 + 1000); const find = () => s.offers.find((o) => o.story !== undefined); expect(find()).toBeUndefined();
+    s.buildings[0].level = STORY_NEED[0].hq; s.brothers[0].rank = 1; G.tick(s, T0 + 1500); expect(find()).toBeUndefined(); s.era.start = T0 - 20 * DAY; G.tick(s, T0 + 2000); const o = find()!; expect(o).toMatchObject({ story: 0, giver: 'halvard', type: 'koruma', tier: 2 });
+    G.dismissOffer(s, o.id, T0 + 2000); expect(find()).toBe(o); G.tick(s, T0 + 30 * DAY); expect(find()).toBe(o); // süresi dolmaz
+    s.brothers = [makeBrother(s, new Rng(s), 3, s.last), makeBrother(s, new Rng(s), 3, s.last)]; s.brothers[1].rank = 1;
+    const go = (out: 'basari' | 'kismi') => { const r = G.sendTeam(s, find()!.id, [s.brothers[0].id], s.last); if (typeof r === 'string') throw new Error(r); r.outcome = out; r.saves = []; const end = r.end; const c = G.claimRun(s, r.id, end); if (typeof c === 'string') throw new Error(c); return c; };
+    expect(go('kismi').story).toBeUndefined(); expect(s.era).toMatchObject({ step: 0, fails: 1 }); G.tick(s, s.last + 2 * DAY); expect(find()).toBeDefined();
+    expect(go('basari').story).toBe(0); expect(s.era.step).toBe(1); G.tick(s, s.last + 2 * DAY); expect(find()).toBeUndefined(); // sonraki adımın şartı eksik
+  });
+  it('çağ kapanınca: kardeşler ve altın gider, geri kalan her şey kalır', () => {
+    const s = ready(); s.gold = 20000; s.rep.halvard = 60; s.mats.run = 33; s.brothers[0].rank = 3; s.brothers[0].stats.guc = 5; s.brothers[0].talents = ['one_atil']; G.equip(s, s.brothers[0].id, s.items[0].id);
+    const p = s.brothers[0], relic = p.gear.weapon!, keep = JSON.stringify([s.buildings, s.decos, s.rep, s.mats]), n = s.items.length + 1, names = s.brothers.map((b) => b.name), gain = G.legacyGain(s, T0).total;
+    expect(G.closeEra(s, p.id, relic.id, T0 + 1000)).toBeNull();
+    expect(JSON.stringify([s.buildings, s.decos, s.rep, s.mats])).toBe(keep); expect(s.items).toHaveLength(n); expect(s.gold).toBeLessThanOrEqual(200);
+    expect(s.brothers).toHaveLength(3); for (const b of s.brothers) expect(names).not.toContain(b.name); expect(new Set(s.brothers.map((b) => b.id)).size).toBe(3);
+    const h = s.brothers[0]; expect(h.heirOf).toBe(p.name); expect(h.stats.guc).toBeGreaterThanOrEqual(3); expect(h.talents).toEqual(['one_atil']); expect(h.traits.length).toBeGreaterThan(0); expect(ageOf(h, T0 + 1000)).toBe(16);
+    const it = s.items.find((i) => i.id === relic.id)!; expect(it.relic).toEqual({ who: p.name, era: 1 }); const g = score(h, 'aki'); G.equip(s, h.id, it.id); void g; expect(preview(s, { ...s.offers[0], type: 'harabe' }, [h]).total).toBe(score(h, 'aki') + 1 + preview(s, { ...s.offers[0], type: 'harabe' }, [h]).affinity);
+    expect(s.legacy.points).toBe(gain); expect(s.era).toMatchObject({ n: 2, step: 0 }); expect(s.eras[0]).toMatchObject({ n: 1, heir: h.name, relic: p.name, points: gain });
+    expect(G.relicChoices(s).some((x) => x.i.id === it.id)).toBe(false); expect(parseSave(JSON.stringify(s))).toEqual(JSON.parse(JSON.stringify(s)));
+  });
+  it('hikaye bitmeden, ekip yoldayken, esir varken ya da karar verilmeden çağ kapanmaz', () => {
+    const s = game(); expect(G.closeEra(s, null, null, T0)).toBe('erastory'); s.era.step = 3; const r = send(s); expect(G.closeEra(s, null, null, T0)).toBe('eraruns'); s.runs = []; void r;
+    s.brothers[0].status = 'captive'; expect(G.closeEra(s, null, null, T0)).toBe('eracaptive'); s.brothers[0].status = 'idle'; s.era.n = 5; expect(G.closeEra(s, null, null, T0)).toBe('eraending');
+    const inc = G.tavernRate(s).gross; expect(G.chooseEnding(s, 'sir')).toBeNull(); expect(G.chooseEnding(s, 'acik')).toBe('gone'); expect(s.rep.morvane).toBe(15); expect(G.tavernRate(s).gross).toBeCloseTo(inc * 1.1); expect(G.closeEra(s, null, null, T0)).toBeNull(); expect(s.era.n).toBe(6);
+  });
+  it('miras küçük ve kalıcıdır, beklemek kazancı artırır', () => {
+    const s = ready(); s.legacy.points = 200; const inc = G.tavernRate(s).gross; for (const p of PERKS) { for (let i = 0; i < 5; i++) expect(G.buyPerk(s, p)).toBeNull(); expect(G.buyPerk(s, p)).toBe('maxed'); }
+    expect(s.legacy.points).toBe(200 - 7 * 15); expect(G.tavernRate(s).gross).toBeCloseTo(inc * 1.25); expect(G.trainTime(s, 100)).toBeCloseTo(70 * 60_000);
+    const c = s.candidates[0]; s.gold = 999; expect(G.recruit(s, c.id, T0)).toBeNull(); expect(c.brother).toMatchObject({ xp: 100, rank: 1, picks: 1 });
+    s.legacy.points = 0; expect(G.buyPerk({ ...s, legacy: { points: 0, perks: {} } }, 'kese')).toBe('points');
+    const a = G.legacyGain(s, T0).total; expect(G.legacyGain(s, T0 + 30 * DAY).total).toBeGreaterThan(a); expect(G.legacyGain({ ...s, gold: 1e6, rep: { halvard: 90, karmen: 90, solmira: 90, morvane: 90 } }, T0 + 400 * DAY).total).toBeLessThanOrEqual(32);
+    const b = s.brothers[0]; b.born = T0 - 57 * DAY; G.tick(s, T0 + 1000); expect(b.retired).toBeUndefined(); expect(perk(s, 'omur')).toBe(5);
+  });
+  it('dünya her çağ bir puan sertleşir, üçte durur', () => { const avg = (n: number) => { const s = game(3); s.era.n = n; const r = new Rng(s); let t = 0; for (let i = 0; i < 2000; i++) t += makeOffer(s, r, 2, T0, { type: 'av', depth: 2 }).dc; return t / 2000; }; expect(avg(2) - avg(1)).toBeCloseTo(1, 1); expect(avg(9) - avg(1)).toBeCloseTo(3, 1); });
 });

@@ -1,6 +1,6 @@
 # Brotherhood: Oyun Tasarımı
 
-Durum: 1. ve 2. aşama (Dünya) oynanabilir. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
+Durum: 1., 2. (Dünya) ve 3. aşama (Nesiller) oynanabilir. **[Öneri]** işaretli maddeler henüz konuşulmadı; Claude'un önerisidir ve değişebilir.
 
 ## 1. Özet
 
@@ -26,11 +26,15 @@ Ortaçağ fantezisinde geçen, tek oyunculu bir idle yönetim oyunu. Bir kardeş
 
 Sonuç zarı atılmadan görev kapanmaz. Dönen ekip seni kapıda bekler, sen yokken kimse ölmez. **[Öneri]**
 
-## 3. Hikaye **[Öneri]**
+## 3. Hikaye
 
 Eski imparatorluğun beş sancağı vardı. Son imparator bir gecede öldüğünde dört sancak kendi krallığını kurdu ve suçu beşincisine, imparatorun yeminli muhafızları olan Kara Sancak'a yükledi. Kardeşlik dağıldı.
 
 Yıllar sonra terk edilmiş bir adada, yıkık bir tavernanın mahzeninde sancağı buluyorsun. Kardeşliği yeniden kuracak ve o gece ne olduğunu ortaya çıkaracaksın. Dört krallık da gerçeğin bir parçasını saklıyor.
+
+**Büyük sır (bozuntu):** Katil gerçekten bizden biriydi. Muhafız yüzbaşısı Maren, imparatorun ölümsüzlük ayini için dört eyaleti yakacağını öğrendi, yeminini bozup onu öldürdü. Dört kurucu fermanı biliyordu ama boşalacak tahtı bekledi. Maren sustu, çünkü konuşsaydı krallıklar savaşa girerdi. Tavernayı kuran da oydu. Ayrıntılar **[Öneri]**.
+
+Her çağ bir bölümdür: Halvard, Karmen, Solmira, Morvane, sonra kendi mahzenimiz. Beşinci çağın sonunda oyuncu gerçeği açıklar ya da sırrı korur. Altıncı çağdan sonra oyun sonsuz sürer.
 
 | Krallık | Renk | Karakter | Öne çıkan görevler |
 |---|---|---|---|
@@ -195,10 +199,36 @@ Otomatik oyuncu denemelerinde (günde 6 giriş, 40 gün, 4 oyun) karargah 14-16.
 
 ## 10. Zaman ve nesiller
 
-- **Yaşlanma gerçek zamanlıdır:** 1 gün yaklaşık 1 oyun yılı. Adaylar 16-24 yaşında gelir, 45'ten sonra fiziksel statlar düşer, 55'te emekli olur. Yani bir kardeş yaklaşık bir ay görev yapar.
-- **Uzun ara koruması [Öneri]:** 3 gün girilmezse yaşlanma durur, giriş yapınca devam eder.
-- **Çağ kapatma:** Hazır olduğunda nesli kapatırsın. Binaların bir kısmı sıfırlanır, bir varis ve bir yadigar eşya yeni nesle geçer, kalıcı miras bonusları kazanılır.
-- Her çağ, imparatorun ölümünün bir parçasını açar.
+- **Yaşlanma gerçek zamanlıdır ve hep akar:** 1 gün 1 yaş. Oyuna girilmeyen günler de sayılır. Adaylar 16-24 yaşında gelir.
+- **Yaşlılık [Öneri]:** 45, 49 ve 53 yaşlarında Güç, Çeviklik ve Dayanıklılık birer puan düşer; Akıl ve Karizma 45'ten sonra +1 olur.
+- **Emeklilik:** 55 yaşında. Emekli göreve çıkmaz, yatak tutmaz, ekipmanını sandığa bırakır, tavernanın başına geçebilir. 66-78 yaş arasında eceliyle gider **[Öneri]**.
+- **Hikaye görevleri:** Her çağda üç tane. Süresi dolmaz. Başarısız her deneme sonrakini 2 puan kolaylaştırır **[Öneri]**.
+
+| Adım | Karargah | En az bir kardeş | Çağın günü |
+|---|---|---|---|
+| 1 | 2 | Yeminli | 2 |
+| 2 | 4 | Kıdemli | 9 |
+| 3 | 5 | Usta | 16 |
+
+Gün şartı, binaları hazır gelen kuşakların da 2-3 hafta yaşaması içindir; o olmadan sonraki çağlar 2-4 günde bitiyordu.
+
+- **Kuşağı kapatma:** Üç hikaye görevi bitince açılır, zamanını oyuncu seçer. Ekip yoldayken ya da esir varken kapanmaz.
+- **Yumuşak geçiş:** Kardeşler ve altın gider. Binalar, süsler, itibar, malzeme ve sandık kalır.
+- **Varis [Öneri]:** Seçilen kişinin statlarının yarısını, bir huyunu ve bir yeteneğini taşıyan 16 yaşında biri katılır. Yanında iki yeni kardeş gelir.
+- **Yadigar [Öneri]:** Seçilen eşya taşıyana tüm zarlarda +1 verir.
+- **Miras puanı [Öneri]:** Bölüm 4, yetişen kardeşler en çok 10, dost krallıklar en çok 4, hazine en çok 8, geçen zaman en çok 6. Yedi miras bonusu, beşer seviye; L. seviye L puan tutar.
+
+| Miras | Seviye başına |
+|---|---|
+| Eski şöhret | Taverna geliri +%5 |
+| Yemin sözleri | Görev XP'si +%5 |
+| Dolu kese | Görev altını +%4 |
+| Kuşaktan kuşağa merhem | İyileşme süresi −%6 |
+| Talim defteri | Eğitim süresi −%6 |
+| Ocak terbiyesi | Yeni kardeşe +20 XP |
+| Uzun ömür | Yaşlılık ve emeklilik 1 yıl geç |
+
+- Her yeni çağda görev zorluğu +1 olur, en çok +3 **[Öneri]**.
 
 ## 11. Teknik yaklaşım
 
@@ -217,9 +247,9 @@ Yapımcı: Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Oyun istene
 
 1. **İlk sürüm, çekirdek döngü (oynanabilir):** Serbest yerleşimli karargah, dolaşan kardeşler, taverna ve tavernacı, adaylar, eğitim, zarlı görevler, yaralanma, esaret, ölüm, 3 temel ekipman yuvası, tek krallık (Halvard), çevrimdışı ilerleme, kayıt.
 2. **Dünya (oynanabilir):** Diğer üç krallık, itibar dengesi, casusluk ve suikast, kervanlar.
-3. **Nesiller:** Yaşlanma, emeklilik, çağ kapatma, miras, ana hikaye.
+3. **Nesiller (oynanabilir):** Yaşlanma, emeklilik, çağ kapatma, miras, ana hikaye.
 4. **Derinlik:** 6 yuva, setler, reçeteler, büyüler, kişisel görevler, ses ve müzik, İngilizce.
 
 İlk sürümde eklenen ayrıntılar: çevrimdışı taverna geliri en fazla 24 saat birikir; adaylar gece yarısı yenilenir; hiç kardeş kalmazsa adaylar bedavadır; binalar anında kurulur; süsler dinlenme moralini yükseltir; Karizma eğitimi karargahta verilir. Otomatik oyuncu denemelerinde (günde 6 giriş, 40 gün) karargah en üst seviyeye 15-18. günde ulaştı, 10-20 kardeş kaybedildi.
 
-Kardeşlerin doğum zamanı ilk sürümden itibaren kaydedilir, böylece 3. aşama eski kayıtları bozmaz.
+Kayıtlar eski sürümlerden taşınır; 2. aşama kayıtları ilk çağın içinde devam eder.

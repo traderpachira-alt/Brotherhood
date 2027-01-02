@@ -48,6 +48,8 @@ export interface Item {
   rarity: number; // 0-4
   up: number; // 0-1, demircide yükseltildi mi
   look: number; // ad seçimi
+  /** Kapanan bir çağdan kalan yadigar: kimindi, kaçıncı çağ. */
+  relic?: { who: string; era: number };
   /** Kraliyet armağanıysa veren krallık. */
   from?: Kingdom;
   mods: Mod[];
@@ -75,6 +77,12 @@ export interface Brother {
   gear: Partial<Record<Slot, Item>>;
   done: number;
   joined: number;
+  /** Yaşlılık basamağı (0-3): bedensel statlardan düşer. */
+  worn?: number;
+  /** Emekli: göreve çıkmaz, yatak tutmaz, tavernacı olabilir. */
+  retired?: boolean;
+  /** Önceki kuşaktan kimin varisi. */
+  heirOf?: string;
   /** Krallığından gelen kardeş, memleketiyle ilgili işlerde +1 katar. */
   home?: Kingdom;
 }
@@ -93,7 +101,8 @@ export interface Grave {
   age: number;
   done: number;
   origin: number;
-  cause: 'oldu' | 'kayip';
+  cause: 'oldu' | 'kayip' | 'ecel';
+  era?: number;
   mission: string;
   at: number;
 }
@@ -118,6 +127,8 @@ export interface Offer {
   target?: Kingdom;
   /** Dost krallığın mühürlü görevi. */
   royal?: boolean;
+  /** Ana hikaye görevi: bölüm adımı (0-2). */
+  story?: number;
   foe: number;
   expires: number;
   captive?: number;
@@ -158,8 +169,14 @@ export interface Loot { gold: number; mats: Mats; items: Item[]; xp: number; rep
 export type Good = { id: number; price: number } & ({ mat: Mat; n: number } | { item: Item });
 export interface Caravan { id: number; from: Kingdom; goods: Good[]; leaves: number }
 
+export const PERKS = ['sohret', 'yemin', 'kese', 'merhem', 'talim', 'ocak', 'omur'] as const;
+export type Perk = (typeof PERKS)[number];
+export type Ending = 'acik' | 'sir';
+/** Kapanan çağın kaydı. */
+export interface EraRecord { n: number; start: number; end: number; points: number; fallen: number; heir?: string; relic?: string; roll: { name: string; face: number; rank: number; done: number }[] }
+
 export interface State {
-  v: 3;
+  v: 4;
   rng: number;
   nextId: number;
   created: number;
@@ -177,6 +194,11 @@ export interface State {
   nextCaravan: number;
   /** Sonraki baskının zamanı; düşman yoksa 0. */
   raidAt: number;
+  era: { n: number; start: number; step: number; retry: number; /** Bu adımdaki başarısız denemeler. */ fails?: number };
+  legacy: { points: number; perks: Partial<Record<Perk, number>> };
+  eras: EraRecord[];
+  /** Beşinci çağın sonundaki karar. */
+  ending?: Ending;
   brothers: Brother[];
   bonds: Record<string, number>;
   graves: Grave[];

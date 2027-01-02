@@ -1,9 +1,9 @@
-import { BUILDINGS, CAPTIVE_HOURS, CARAVAN, DAY, DECOS, GIFT, HOUR, ITEM_PRICE, ITEM_SELL, KINGDOM, MIN, RAID, REP, ROYAL, STAT_MAX, TAVERN_INCOME, TIERS, TRAIN, WAGE } from './data';
-import { addXp, ageOf, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf, rollRarity } from './brothers';
+import { BUILDINGS, CAPTIVE_HOURS, CARAVAN, DAY, DECOS, ENDING, ERA_GOLD, GIFT, HOUR, ITEM_PRICE, ITEM_SELL, KINGDOM, MIN, PERK_MAX, RAID, RELIC_MOD, REP, ROYAL, STAT_MAX, STORY, STORY_NEED, TAVERN_INCOME, TIERS, TRAIN, TRAITS, WAGE } from './data';
+import { addXp, ageMod, ageOf, endAge, isFree, perk, retireAge, wornAt, bondKey, bondLevel, bondOf, capacity, findBrother, headcount, level, makeBrother, makeItem, modsOf, rollRarity } from './brothers';
 import { height, isLand } from './map';
-import { hostiles, knownKingdoms, makeOffer, raidOffer, rescueOffer, royalOffer, startRun, teamOf } from './missions';
+import { hostiles, knownKingdoms, makeOffer, raidOffer, rescueOffer, royalOffer, storyOffer, startRun, teamOf } from './missions';
 import { Rng } from './rng';
-import { KINGDOMS, MATS, type Brother, type Building, type BuildingType, type Caravan, type Deco, type Good, type Item, type Kingdom, type Mat, type Mats, type Offer, type Path, type Run, type Slot, type Stat, type State } from './types';
+import { KINGDOMS, MATS, type Brother, type Building, type BuildingType, type Caravan, type Deco, type Good, type Item, type Ending, type Kingdom, type Mat, type Mats, type Offer, type Path, type Perk, type Run, type Slot, type Stat, type State } from './types';
 
 export type Fail = string | null; // null = oldu, metin = neden olmadı (text.fail anahtarı)
 
@@ -11,8 +11,8 @@ export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFul
 
 export function newGame(now: number, seed = Math.floor(Math.random() * 2 ** 32)): State {
   const s: State = {
-    v: 3, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
-    rep: { halvard: 0, karmen: 0, solmira: 0, morvane: 0 }, met: { halvard: true }, royalAt: {}, giftAt: {}, caravan: null, nextCaravan: now + 20 * MIN, raidAt: 0, brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
+    v: 4, rng: seed >>> 0, nextId: 1, created: now, last: now, skip: 0, gold: 120, mats: { demir: 2, deri: 2, run: 0, parca: 0 },
+    rep: { halvard: 0, karmen: 0, solmira: 0, morvane: 0 }, met: { halvard: true }, royalAt: {}, giftAt: {}, caravan: null, nextCaravan: now + 20 * MIN, raidAt: 0, era: { n: 1, start: now, step: 0, retry: 0 }, legacy: { points: 0, perks: {} }, eras: [], brothers: [], bonds: {}, graves: [], buildings: [], decos: [], items: [], offers: [], nextOffer: 0, runs: [],
     candidates: [], candidateDay: '', feastAt: 0, news: [], seen: {},
   };
   const rng = new Rng(s);
@@ -35,12 +35,12 @@ export const keeperOf = (s: State) => s.brothers.find((b) => b.status === 'keepe
 export function tavernRate(s: State): { gross: number; wages: number; net: number } {
   const k = keeperOf(s);
   const base = TAVERN_INCOME[Math.max(0, level(s, 'taverna') - 1)];
-  const mult = k ? 1 + 0.1 * k.stats.kar + modsOf(k).reduce((a, m) => a + (m.tavern ?? 0), 0) : 0.5;
-  const gross = base * Math.max(0.3, mult);
+  const mult = k ? 1 + 0.1 * (k.stats.kar + ageMod(k, 'kar')) + modsOf(k).reduce((a, m) => a + (m.tavern ?? 0), 0) : 0.5;
+  const gross = base * Math.max(0.3, mult) * (1 + perk(s, 'sohret') + (s.ending ? ENDING[s.ending].income : 0));
   const wages = headcount(s) * WAGE;
   return { gross, wages, net: Math.max(0, gross - wages) };
 }
-export const moraleRest = (s: State) => 60 + Math.min(15, s.decos.length / 2);
+export const moraleRest = (s: State) => 60 + Math.min(15, s.decos.length / 2) + (s.ending ? ENDING[s.ending].morale : 0);
 
 export function refreshCandidates(s: State, rng: Rng, now: number) {
   const lv = level(s, 'taverna') || 1;
@@ -83,6 +83,7 @@ export function tick(s: State, now: number) {
       b.morale = b.morale < rest ? Math.min(rest, b.morale + d) : Math.max(rest, b.morale - d / 4);
     }
   }
+  age(s, now);
   for (const b of [...s.brothers]) {
     if (b.status === 'captive' && now >= b.until && !s.runs.some((r) => r.offer.captive === b.id)) {
       s.offers = s.offers.filter((o) => o.captive !== b.id);
@@ -110,7 +111,7 @@ export function tick(s: State, now: number) {
   s.last = now;
 }
 /** Kurtarma, baskın ve mühürlü görevler söylenti yeri tutmaz. */
-const special = (o: Offer) => !!o.captive || !!o.royal || o.type === 'savunma';
+const special = (o: Offer) => !!o.captive || !!o.royal || o.story !== undefined || o.type === 'savunma';
 const regular = (s: State) => s.offers.filter((o) => !special(o));
 function push(s: State, at: number, key: string, name?: string, n?: number, k?: Kingdom) {
   s.news.unshift({ at, key, ...(name ? { name } : {}), ...(n !== undefined ? { n } : {}), ...(k ? { k } : {}) });
@@ -121,7 +122,7 @@ function push(s: State, at: number, key: string, name?: string, n?: number, k?: 
 export function sendTeam(s: State, offerId: number, ids: number[], now: number): Run | string {
   const offer = s.offers.find((o) => o.id === offerId);
   if (!offer) return 'gone';
-  const team = [...new Set(ids)].map((id) => findBrother(s, id)).filter((b): b is Brother => !!b && b.status === 'idle');
+  const team = [...new Set(ids)].map((id) => findBrother(s, id)).filter((b): b is Brother => !!b && isFree(b));
   if (!team.length || team.length !== ids.length) return 'team';
   if (team.length > offer.size) return 'size';
   const run = startRun(s, offer, team, now);
@@ -133,7 +134,7 @@ export function sendTeam(s: State, offerId: number, ids: number[], now: number):
 }
 export const isBack = (r: Run, now: number) => now >= r.end;
 
-export interface Claimed { run: Run; ranked: string[]; freed?: string; lostGear: boolean; gearBack: boolean; lost?: { gold: number; mats: Mats } }
+export interface Claimed { run: Run; ranked: string[]; freed?: string; lostGear: boolean; gearBack: boolean; lost?: { gold: number; mats: Mats }; story?: number }
 export function claimRun(s: State, id: number, now: number): Claimed | string {
   const run = s.runs.find((r) => r.id === id);
   if (!run || !isBack(run, now)) return 'notback';
@@ -152,7 +153,7 @@ export function claimRun(s: State, id: number, now: number): Claimed | string {
 
   const mood = { parlak: 10, basari: 6, kismi: 0, basarisiz: -8, felaket: -15 }[run.outcome];
   const ranked: string[] = [];
-  const healMult = 1 - 0.12 * level(s, 'manastir');
+  const healMult = (1 - 0.12 * level(s, 'manastir')) * (1 - perk(s, 'merhem'));
   for (const b of home) {
     b.done++;
     if (addXp(b, run.loot.xp)) ranked.push(b.name);
@@ -190,19 +191,23 @@ export function claimRun(s: State, id: number, now: number): Claimed | string {
       if (again) again.expires = c.until;
     }
   }
-  return { run, ranked, ...(freed ? { freed } : {}), lostGear, gearBack, ...(lost ? { lost } : {}) };
+  let story: number | undefined;
+  if (run.offer.story !== undefined) {
+    if (run.outcome === 'parlak' || run.outcome === 'basari') { story = run.offer.story; s.era.step = story + 1; s.era.fails = 0; } else { s.era.retry = now + STORY.retry; s.era.fails = (s.era.fails ?? 0) + 1; }
+  }
+  return { run, ranked, ...(story !== undefined ? { story } : {}), ...(freed ? { freed } : {}), lostGear, gearBack, ...(lost ? { lost } : {}) };
 }
 const shift = (b: Brother, n: number) => { b.morale = Math.max(0, Math.min(100, b.morale + n)); };
 
-function bury(s: State, b: Brother, cause: 'oldu' | 'kayip', mission: string, at: number) {
-  s.graves.unshift({ name: b.name, face: b.face, rank: b.rank, age: ageOf(b, at), done: b.done, origin: b.origin, cause, mission, at });
+function bury(s: State, b: Brother, cause: 'oldu' | 'kayip' | 'ecel', mission: string, at: number) {
+  s.graves.unshift({ name: b.name, face: b.face, rank: b.rank, age: ageOf(b, at), done: b.done, origin: b.origin, cause, mission, at, era: s.era.n });
   s.brothers = s.brothers.filter((x) => x !== b);
-  const calm = level(s, 'mezarlik') ? 0.6 : 1;
+  const calm = (level(s, 'mezarlik') ? 0.6 : 1) * (cause === 'ecel' ? 0.4 : 1);
   for (const o of s.brothers) shift(o, -calm * [6, 14, 26][bondLevel(bondOf(s, o.id, b.id))]);
   for (const k of Object.keys(s.bonds)) if (k.split('|').includes(String(b.id))) delete s.bonds[k];
 }
 export const dismissOffer = (s: State, id: number, now: number) => {
-  s.offers = s.offers.filter((o) => o.id !== id || o.captive || o.type === 'savunma');
+  s.offers = s.offers.filter((o) => o.id !== id || o.captive || o.type === 'savunma' || o.story !== undefined);
   s.nextOffer = Math.max(s.nextOffer, now + MIN);
 };
 
@@ -213,6 +218,7 @@ function world(s: State, rng: Rng, now: number) {
   for (const k of knownKingdoms(s)) if (s.rep[k] >= REP.friend && now >= (s.royalAt[k] ?? 0) && !s.offers.some((o) => o.royal && o.giver === k)) {
     s.offers.unshift(royalOffer(s, rng, k, now)); s.royalAt[k] = now + ROYAL.every; push(s, now, 'royal', undefined, undefined, k);
   }
+  if (storyReady(s, now) && now >= s.era.retry && !s.offers.some((o) => o.story !== undefined) && !s.runs.some((r) => r.offer.story !== undefined)) { s.offers.unshift(storyOffer(s, rng, now)); push(s, now, 'story'); }
   const foes = hostiles(s);
   if (!foes.length) { if (s.raidAt < now) s.raidAt = 0; }
   else if (!s.raidAt) s.raidAt = now + RAID.first;
@@ -248,7 +254,7 @@ export function makeCaravan(s: State, rng: Rng, from: Kingdom, now: number): Car
 /** İtibar ve tavernacının Karizması pazarlığa yansır. */
 export function priceOf(s: State, g: Good): number {
   const k = keeperOf(s), from = s.caravan?.from;
-  return Math.max(1, Math.round(g.price * Math.max(0.6, 1 - (from ? s.rep[from] / 400 : 0) - (k ? Math.max(0, k.stats.kar) * 0.02 : 0))));
+  return Math.max(1, Math.round(g.price * Math.max(0.6, 1 - (from ? s.rep[from] / 400 : 0) - (k ? Math.max(0, k.stats.kar + ageMod(k, 'kar')) * 0.02 : 0))));
 }
 export function buyGood(s: State, id: number): Fail {
   const g = s.caravan?.goods.find((x) => x.id === id);
@@ -282,10 +288,98 @@ export function gift(s: State, k: Kingdom, now: number): Fail {
   return null;
 }
 
+// ---- Nesiller
+/** Yaş ilerler: beden yorulur, emeklilik gelir, emekliler günü gelince huzurla gider. Yoldaki ve esir kardeş dönünce yaşlanır. */
+function age(s: State, now: number) {
+  for (const b of [...s.brothers]) {
+    if (b.status === 'mission' || b.status === 'captive') continue;
+    const a = ageOf(b, now), w = wornAt(s, a);
+    if (w !== (b.worn ?? 0)) { if (w > (b.worn ?? 0) && !b.retired) push(s, now, 'worn', b.name); b.worn = w; }
+    if (!b.retired && a >= retireAge(s)) {
+      b.retired = true; b.picks = 0; delete b.training;
+      if (b.status !== 'keeper') { b.status = 'idle'; b.until = 0; }
+      s.items.push(...Object.values(b.gear).filter((x): x is Item => !!x)); b.gear = {};
+      push(s, now, 'retired', b.name);
+    }
+    if (b.retired && a >= endAge(s, b)) { push(s, now, 'passed', b.name); bury(s, b, 'ecel', '', b.born + endAge(s, b) * DAY); }
+  }
+}
+/** Sıradaki hikaye adımının eksikleri. */
+export function storyNeeds(s: State, now: number): { hq: number; rank: number; day: number; hqOk: boolean; rankOk: boolean; wait: number } | null {
+  const n = STORY_NEED[s.era.step];
+  return n ? { ...n, hqOk: level(s, 'karargah') >= n.hq, rankOk: s.brothers.some((b) => !b.retired && b.rank >= n.rank), wait: Math.max(0, s.era.start + (n.day - 1) * DAY - now) } : null;
+}
+const storyReady = (s: State, now: number) => { const n = storyNeeds(s, now); return !!n && n.hqOk && n.rankOk && !n.wait; };
+export const needsEnding = (s: State) => s.era.n === 5 && s.era.step >= 3 && !s.ending;
+export function chooseEnding(s: State, e: Ending): Fail {
+  if (!needsEnding(s)) return 'gone';
+  s.ending = e;
+  for (const k of KINGDOMS) s.rep[k] = Math.max(-100, Math.min(100, s.rep[k] + ENDING[e].rep));
+  return null;
+}
+/** Çağ şimdi kapansa kazanılacak miras; beklemek dostluk, hazine, rütbe ve süreyle artırır. */
+export function legacyGain(s: State, now: number): { hikaye: number; kardes: number; dost: number; hazine: number; sure: number; total: number } {
+  const ranks = [...s.brothers.map((b) => b.rank), ...s.graves.filter((g) => (g.era ?? 1) === s.era.n).map((g) => g.rank)];
+  const g = {
+    hikaye: 4, kardes: Math.min(10, Math.floor(ranks.reduce((a, r) => a + Math.max(0, r - 1), 0) / 2)), dost: KINGDOMS.filter((k) => s.rep[k] >= REP.friend).length,
+    hazine: Math.min(8, Math.floor(Math.log2(1 + Math.max(0, s.gold) / 1000))), sure: Math.max(0, Math.min(6, Math.floor((now - s.era.start) / DAY / 3) - 4)),
+  };
+  return { ...g, total: g.hikaye + g.kardes + g.dost + g.hazine + g.sure };
+}
+export function eraBlock(s: State): Fail {
+  if (s.era.step < 3) return 'erastory';
+  if (needsEnding(s)) return 'eraending';
+  if (s.runs.length) return 'eraruns';
+  if (s.brothers.some((b) => b.status === 'captive')) return 'eracaptive';
+  return null;
+}
+export const relicChoices = (s: State) => [...s.items.map((i) => ({ i, who: '' })), ...s.brothers.flatMap((b) => Object.values(b.gear).filter((x): x is Item => !!x).map((i) => ({ i, who: b.name })))].filter((x) => !x.i.relic);
+/** Kuşak değişir: kardeşler ve altın gider; binalar, süsler, itibar, malzeme ve sandık kalır. */
+export function closeEra(s: State, parentId: number | null, relicId: number | null, now: number): Fail {
+  const block = eraBlock(s);
+  if (block) return block;
+  const rng = new Rng(s), gain = legacyGain(s, now).total, n = s.era.n;
+  const parent = parentId === null ? undefined : findBrother(s, parentId);
+  const relic = relicId === null ? undefined : relicChoices(s).find((x) => x.i.id === relicId);
+  if ((parentId !== null && !parent) || (relicId !== null && !relic)) return 'gone';
+  const who = relic?.who || parent?.name || [...s.brothers].sort((a, b) => b.rank - a.rank)[0]?.name || '';
+  if (relic) { relic.i.mods.push({ ...RELIC_MOD }); relic.i.relic = { who, era: n }; }
+  for (const b of s.brothers) s.items.push(...Object.values(b.gear).filter((x): x is Item => !!x));
+  const roll = [...s.brothers].sort((a, b) => b.rank - a.rank || b.done - a.done).slice(0, 12).map(({ name, face, rank, done }) => ({ name, face, rank, done }));
+  const old = s.brothers, lv = level(s, 'taverna') || 1;
+  s.brothers = []; s.bonds = {}; s.offers = []; s.candidates = [];
+  if (parent) {
+    const h = makeBrother({ ...s, brothers: old, nextId: s.nextId++ } as State, rng, Math.min(5, lv), now);
+    for (const st of Object.keys(h.stats) as Stat[]) h.stats[st] = Math.max(h.stats[st], Math.ceil(parent.stats[st] / 2));
+    const t = parent.traits.find((x) => TRAITS[x]?.good) ?? parent.traits[0];
+    if (t) h.traits = [t, ...h.traits.filter((x) => x !== t && !TRAITS[x]?.bans?.includes(t) && !TRAITS[t]?.bans?.includes(x))].slice(0, 3);
+    if (parent.talents[0]) h.talents = [parent.talents[0]];
+    s.brothers.push({ ...h, born: now - 16 * DAY, heirOf: parent.name, ...(parent.home ? { home: parent.home } : {}) });
+  }
+  while (s.brothers.length < 3) s.brothers.push(makeBrother(s, rng, Math.max(1, lv - 1), now));
+  for (const b of s.brothers) if (perk(s, 'ocak')) addXp(b, perk(s, 'ocak'));
+  s.eras.unshift({ n, start: s.era.start, end: now, points: gain, fallen: s.graves.filter((g) => (g.era ?? 1) === n).length, roll, ...(parent ? { heir: s.brothers[0].name } : {}), ...(relic ? { relic: who } : {}) });
+  s.legacy.points += gain;
+  s.gold = ERA_GOLD; s.feastAt = 0; s.nextOffer = now;
+  s.era = { n: n + 1, start: now, step: 0, retry: 0 };
+  refreshCandidates(s, rng, now);
+  for (let i = 0; i < 3; i++) s.offers.push(makeOffer(s, rng, 1, now));
+  push(s, now, 'newera', undefined, n + 1);
+  return null;
+}
+export const perkCost = (s: State, p: Perk) => (s.legacy.perks[p] ?? 0) + 1;
+export function buyPerk(s: State, p: Perk): Fail {
+  if ((s.legacy.perks[p] ?? 0) >= PERK_MAX) return 'maxed';
+  if (s.legacy.points < perkCost(s, p)) return 'points';
+  s.legacy.points -= perkCost(s, p);
+  s.legacy.perks[p] = (s.legacy.perks[p] ?? 0) + 1;
+  return null;
+}
+
 // ---- Kardeşler
 export function candidateCost(s: State, c: { cost: number }): number {
   // Kimse kalmadıysa ilk gelen gönüllüdür; oyun kilitlenmesin.
-  return s.brothers.some((b) => b.status !== 'captive') ? c.cost : 0;
+  return headcount(s) ? c.cost : 0;
 }
 export function recruit(s: State, id: number, now: number): Fail {
   const c = s.candidates.find((x) => x.id === id);
@@ -295,6 +389,7 @@ export function recruit(s: State, id: number, now: number): Fail {
   if (s.gold < cost) return 'gold';
   s.gold -= cost;
   c.brother.joined = now;
+  if (perk(s, 'ocak')) addXp(c.brother, perk(s, 'ocak'));
   s.brothers.push(c.brother);
   s.candidates = s.candidates.filter((x) => x !== c);
   return null;
@@ -318,9 +413,10 @@ export function setKeeper(s: State, id: number | null): Fail {
 export const trainerOf = (st: Stat) => (Object.keys(BUILDINGS) as BuildingType[]).find((t) => BUILDINGS[t].train?.includes(st))!;
 /** Bina seviyesi eğitilebilecek en yüksek değeri belirler. */
 export const trainCap = (s: State, st: Stat) => { const l = level(s, trainerOf(st)); return l ? Math.min(STAT_MAX, l + 1) : -9; };
+export const trainTime = (s: State, min: number) => min * MIN * (1 - perk(s, 'talim'));
 export function train(s: State, id: number, st: Stat, now: number): Fail {
   const b = findBrother(s, id);
-  if (!b || b.status !== 'idle') return 'busy';
+  if (!b || !isFree(b)) return 'busy';
   const type = trainerOf(st);
   if (!level(s, type)) return 'nobuilding';
   if (b.stats[st] + 1 > trainCap(s, st)) return 'cap';
@@ -328,7 +424,7 @@ export function train(s: State, id: number, st: Stat, now: number): Fail {
   const c = TRAIN[b.stats[st] + 1];
   if (s.gold < c.gold) return 'gold';
   s.gold -= c.gold;
-  b.status = 'training'; b.until = now + c.min * MIN; b.training = { stat: st, building: type };
+  b.status = 'training'; b.until = now + trainTime(s, c.min); b.training = { stat: st, building: type };
   return null;
 }
 export function pickTalent(s: State, id: number, t: string): Fail {
@@ -351,7 +447,7 @@ export function feast(s: State, now: number): Fail {
 export function equip(s: State, id: number, itemId: number): Fail {
   const b = findBrother(s, id), it = s.items.find((x) => x.id === itemId);
   if (!b || !it) return 'gone';
-  if (b.status === 'mission' || b.status === 'captive') return 'busy';
+  if (b.status === 'mission' || b.status === 'captive' || b.retired) return 'busy';
   s.items = s.items.filter((x) => x !== it);
   const old = b.gear[it.slot];
   if (old) s.items.push(old);
